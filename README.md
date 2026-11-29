@@ -194,7 +194,11 @@ target on the map or in Fleet Orders before sending ships.
 ## Development
 
 Add game code under `src/galactic_conquest/` and matching tests under `tests/`.
-The GitHub Actions workflow runs the test suite on Python 3.11, 3.12, and 3.13.
+The GitHub Actions workflow runs engine and web tests on Python 3.11, 3.12,
+and 3.13, and GUI tests on Python 3.12 and 3.13. Linux/Python 3.11 with Qt 6.12
+passes the GUI assertions but crashes in C-extension cleanup at interpreter
+shutdown, so that combination is excluded from GUI CI. Use Python 3.12 or
+newer for desktop acceptance testing on Linux.
 
 ## Publish to GitHub
 
