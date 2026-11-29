@@ -5,6 +5,24 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def qt_application_lifetime():
+    """Dispose Qt objects before Python tears down C-extension globals."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+    import shiboken6
+
+    app = QApplication.instance() or QApplication([])
+    yield app
+    for widget in app.topLevelWidgets():
+        widget.close()
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+    shiboken6.delete(app)
+
+
 def test_gui_launches_fleet_and_passes_turn():
     pytest.importorskip("PySide6.QtWidgets")
     from PySide6.QtCore import Qt
