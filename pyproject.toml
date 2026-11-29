@@ -12,9 +12,13 @@ requires-python = ">=3.11"
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 gui = ["PySide6-Essentials>=6.12.0"]
+web = ["Flask>=3.0", "waitress>=3.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+galactic_conquest = ["web_static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

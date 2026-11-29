@@ -7,7 +7,7 @@ from galactic_conquest.GalacticConquest import Fleet, GameConfig, GalacticConque
 def _game_with_long_fleet():
     game = GalacticConquest.new(
         GameConfig(players=2, planets=3, turns=1, seed=29, events=True)
-    )
+    , starting_planets=('A', 'B'))
     source = next(planet for planet in game.planets.values() if planet.owner == 0)
     target = next(planet for planet in game.planets.values() if planet.owner is None)
     target.ships = 1

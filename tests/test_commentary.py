@@ -1,4 +1,4 @@
-import galactic_conquest.GalacticConquest as engine
+import galactic_conquest.engine as engine
 from galactic_conquest.GalacticConquest import GameConfig, GalacticConquest
 
 
@@ -15,7 +15,7 @@ def test_round_commentary_is_state_aware_and_does_not_change_game_rng(monkeypatc
 
     game = GalacticConquest.new(
         GameConfig(players=2, planets=4, turns=5, seed=17, events=False)
-    )
+    , starting_planets=('A', 'B'))
     rng_state = game.rng.getstate()
     monkeypatch.setattr(engine.random, "Random", FixedSelector)
 
@@ -33,7 +33,7 @@ def test_round_commentary_is_state_aware_and_does_not_change_game_rng(monkeypatc
 def test_turn_messages_setting_is_saved_and_old_saves_default_to_enabled():
     game = GalacticConquest.new(
         GameConfig(players=2, planets=4, turns=5, seed=17, events=False)
-    )
+    , starting_planets=('A', 'B'))
     game.config.turn_messages = False
 
     payload = game.to_dict()
@@ -50,7 +50,7 @@ def test_turn_messages_setting_is_saved_and_old_saves_default_to_enabled():
 def test_disabling_turn_messages_omits_commentary_without_affecting_other_events():
     enabled = GalacticConquest.new(
         GameConfig(players=2, planets=4, turns=5, seed=17, events=True)
-    )
+    , starting_planets=('A', 'B'))
     disabled = GalacticConquest.new(
         GameConfig(
             players=2,
@@ -60,7 +60,7 @@ def test_disabling_turn_messages_omits_commentary_without_affecting_other_events
             events=True,
             turn_messages=False,
         )
-    )
+    , starting_planets=('A', 'B'))
 
     enabled_messages = enabled.resolve_round()
     disabled_messages = disabled.resolve_round()

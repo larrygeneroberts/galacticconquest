@@ -9,7 +9,7 @@ from galactic_conquest.GalacticConquest import (
 
 
 def test_planet_details_are_discovered_on_capture_and_saved(tmp_path):
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=7, events=False))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=7, events=False), starting_planets=('A', 'B'))
     home = next(planet for planet in game.planets.values() if planet.owner == 0)
     target = next(planet for planet in game.planets.values() if planet.owner is None)
 
@@ -57,7 +57,7 @@ def test_planet_details_are_discovered_on_capture_and_saved(tmp_path):
 def test_final_report_lists_current_stats_for_all_discovered_planets_only():
     game = GalacticConquest.new(
         GameConfig(players=2, planets=4, turns=2, seed=7, events=False)
-    )
+    , starting_planets=('A', 'B'))
     known_neutral = next(
         planet for planet in game.planets.values() if planet.owner is None
     )
@@ -87,7 +87,7 @@ def test_final_report_lists_current_stats_for_all_discovered_planets_only():
 def test_revolt_transfers_allegiance_and_discovery(monkeypatch):
     game = GalacticConquest.new(
         GameConfig(players=2, planets=4, turns=2, seed=7, events=True)
-    )
+    , starting_planets=('A', 'B'))
     planet = next(planet for planet in game.planets.values() if planet.owner == 0)
     planet.home = False
     planet.ships = 20

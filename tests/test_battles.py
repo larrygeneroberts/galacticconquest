@@ -12,7 +12,7 @@ from galactic_conquest.GalacticConquest import (
 def _game_with_incoming_battle():
     game = GalacticConquest.new(
         GameConfig(players=2, planets=2, turns=5, seed=18, events=False)
-    )
+    , starting_planets=('A', 'B'))
     source = next(planet for planet in game.planets.values() if planet.owner == 0)
     target = next(planet for planet in game.planets.values() if planet.owner == 1)
     target.ships = 1
@@ -115,7 +115,7 @@ def test_terminal_play_warns_with_two_turns_left_and_prints_final_report(
 ):
     game = GalacticConquest.new(
         GameConfig(players=2, planets=4, turns=2, seed=18, events=False)
-    )
+    , starting_planets=('A', 'B'))
     monkeypatch.setattr(engine, "take_player_turn", lambda current, _player, _color: current)
 
     assert engine.play(game, color=False) == 0

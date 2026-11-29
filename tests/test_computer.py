@@ -12,7 +12,7 @@ from galactic_conquest.GalacticConquest import (
     [("low", 22), ("medium", 30), ("high", 35)],
 )
 def test_computer_skill_levels_issue_different_orders(skill, ships_sent):
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=7, events=False))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=7, events=False), starting_planets=('A', 'B'))
 
     orders = computer_turn(game, player_id=1, skill=skill)
 
@@ -22,7 +22,7 @@ def test_computer_skill_levels_issue_different_orders(skill, ships_sent):
 
 
 def test_computer_does_not_read_undiscovered_planet_strength():
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=9, events=False))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=9, events=False), starting_planets=('A', 'B'))
     changed = GalacticConquest.from_dict(game.to_dict())
     target_label = next(
         planet.label for planet in game.planets.values() if planet.owner is None
@@ -43,7 +43,7 @@ def test_computer_does_not_read_undiscovered_planet_strength():
 
 
 def test_computer_skill_is_preserved_in_saves(tmp_path):
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=3))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=3), starting_planets=('A', 'B'))
     game.computer_players = {1: "high"}
     save_path = tmp_path / "computer-game.json"
 
@@ -53,9 +53,21 @@ def test_computer_skill_is_preserved_in_saves(tmp_path):
 
 
 def test_invalid_computer_skill_is_rejected_when_loading():
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=3))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=3), starting_planets=('A', 'B'))
     save_data = game.to_dict()
     save_data["computer_players"] = {"1": "impossible"}
 
     with pytest.raises(ValueError, match="computer-player"):
         GalacticConquest.from_dict(save_data)
+
+
+def test_high_computer_sends_one_ship_to_known_empty_planet():
+    game = GalacticConquest.new(GameConfig(players=2, planets=3, events=False),
+                               starting_planets=('A', 'B'))
+    game.planets['B'].ships = 11
+    game.planets['C'].ships = 0
+    game.discovered_planets[1].add('C')
+    orders = computer_turn(game, 1, 'high')
+    assert len(orders) == 1
+    assert orders[0].destination == 'C'
+    assert orders[0].ships == 1

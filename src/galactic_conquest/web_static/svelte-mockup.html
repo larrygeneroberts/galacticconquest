@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#090d18">
+    <title>Galactic Conquest — Command Center Mockup</title>
+    <link rel="stylesheet" href="svelte-mockup.css">
+    <script src="svelte-mockup.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="#" aria-label="Galactic Conquest home">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-name">GALACTIC<span>CONQUEST</span></span>
+        </a>
+        <div class="sidebar-label">COMMAND</div>
+        <nav class="main-nav" aria-label="Main navigation">
+          <button class="nav-item active" type="button" aria-label="Overview" aria-current="page">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+            <span>Overview</span>
+          </button>
+          <button class="nav-item" type="button" aria-label="Galaxy map">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 1.5v4M22.5 12h-4M12 22.5v-4M1.5 12h4"/></svg>
+            <span>Galaxy map</span>
+          </button>
+          <button class="nav-item" type="button" aria-label="Fleets">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.7 6.1L21 11l-6.3 2.9L12 20l-2.7-6.1L3 11l6.3-2.9L12 2Z"/><path d="m19 16 .9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16Z"/></svg>
+            <span>Fleets</span>
+            <span class="nav-count">3</span>
+          </button>
+          <button class="nav-item" type="button" aria-label="Intelligence">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V5.8a1.8 1.8 0 0 1 1.8-1.8h12.4A1.8 1.8 0 0 1 20 5.8V20l-4-2-4 2-4-2-4 2Z"/><path d="M8 8h8M8 12h5"/></svg>
+            <span>Intelligence</span>
+          </button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="connection"><span class="live-dot"></span><span>Fleet network online</span></div>
+          <div class="commander">
+            <span class="commander-avatar">SC</span>
+            <span class="commander-copy"><strong>Star Commander</strong><small>Terran Alliance</small></span>
+            <span class="commander-menu" aria-hidden="true">···</span>
+          </div>
+        </div>
+      </aside>
+
+      <div class="main-area">
+        <header class="topbar">
+          <div class="breadcrumb"><span>SECTOR 08</span><span class="breadcrumb-slash">/</span><strong>COMMAND CENTER</strong></div>
+          <div class="topbar-right">
+            <span class="turn-badge"><span class="live-dot"></span> ROUND <strong id="round-number">04</strong></span>
+            <span class="topbar-divider" aria-hidden="true"></span>
+            <span class="game-code"><span>ROOM</span><code>GC-7A31</code></span>
+            <button id="copy-code" class="icon-button" type="button" aria-label="Copy room code">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <main class="content">
+          <section class="page-heading">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-line"></span> STRATEGIC OVERVIEW</p>
+              <h1>Your empire, <span>in motion.</span></h1>
+              <p class="heading-copy">The frontier is yours to shape. Make your next move count.</p>
+            </div>
+            <button id="end-turn" class="end-turn-button" type="button">
+              <span>End turn</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+          </section>
+
+          <section class="metrics" aria-label="Empire statistics">
+            <article class="metric-card">
+              <span class="metric-icon teal" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3M23 12h-3M12 23v-3M1 12h3"/></svg>
+              </span>
+              <span class="metric-copy"><span>PLANETS CONTROLLED</span><strong>05 <small>/ 20</small></strong></span>
+              <span class="metric-trend positive">+1 this round</span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-icon violet" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="m12 2 2.8 6.2L21 11l-6.2 2.8L12 20l-2.8-6.2L3 11l6.2-2.8L12 2Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg>
+              </span>
+              <span class="metric-copy"><span>FLEET STRENGTH</span><strong>148 <small>ships</small></strong></span>
+              <span class="metric-trend">Across 3 fleets</span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-icon amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3v18M17 7.5c0-1.7-2.2-3-5-3s-5 1.3-5 3 2.2 3 5 3 5 1.3 5 3-2.2 3-5 3-5-1.3-5-3"/></svg>
+              </span>
+              <span class="metric-copy"><span>PRODUCTION / TURN</span><strong>+24 <small>ships</small></strong></span>
+              <span class="metric-trend positive">Stable output</span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-icon blue" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 17.5 12 4l8 13.5H4Z"/><path d="m9 17.5 3-5 3 5"/></svg>
+              </span>
+              <span class="metric-copy"><span>SECTOR CONTROL</span><strong>32<small>%</small></strong></span>
+              <span class="metric-trend">8 systems charted</span>
+            </article>
+          </section>
+
+          <section class="dashboard-grid">
+            <article class="panel map-panel">
+              <header class="panel-heading map-heading">
+                <div>
+                  <p class="eyebrow">TACTICAL DISPLAY</p>
+                  <h2>Outer Rim <span class="heading-coordinate">· 08.24 / 17.06</span></h2>
+                </div>
+                <div class="map-tools">
+                  <span class="map-live"><span class="live-dot"></span> LIVE</span>
+                  <button id="center-map" class="icon-button" type="button" aria-label="Center map">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4M23 12h-4M12 23v-4M1 12h4"/></svg>
+                  </button>
+                </div>
+              </header>
+              <div class="map-viewport">
+                <svg id="mock-map" viewBox="0 0 900 520" role="group" aria-label="Interactive map of the Outer Rim">
+                  <defs>
+                    <radialGradient id="nebula-one"><stop stop-color="#1b4471" stop-opacity=".42"/><stop offset="1" stop-color="#1b4471" stop-opacity="0"/></radialGradient>
+                    <radialGradient id="nebula-two"><stop stop-color="#553475" stop-opacity=".34"/><stop offset="1" stop-color="#553475" stop-opacity="0"/></radialGradient>
+                    <pattern id="map-grid" width="45" height="45" patternUnits="userSpaceOnUse"><path d="M45 0H0V45" fill="none" stroke="#90a5c4" stroke-opacity=".055" stroke-width="1"/></pattern>
+                    <filter id="planet-glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+                  </defs>
+                  <rect width="900" height="520" fill="url(#map-grid)"/>
+                  <ellipse cx="260" cy="150" rx="260" ry="180" fill="url(#nebula-one)"/>
+                  <ellipse cx="690" cy="380" rx="300" ry="190" fill="url(#nebula-two)"/>
+                  <g class="star-field" fill="#d9e8ff">
+                    <circle cx="80" cy="78" r="1.5"/><circle cx="202" cy="48" r="1"/><circle cx="342" cy="84" r="1.3"/>
+                    <circle cx="466" cy="51" r="1"/><circle cx="635" cy="93" r="1.5"/><circle cx="820" cy="57" r="1"/>
+                    <circle cx="119" cy="270" r="1"/><circle cx="322" cy="320" r="1.3"/><circle cx="519" cy="250" r="1"/>
+                    <circle cx="745" cy="275" r="1.3"/><circle cx="854" cy="218" r="1"/><circle cx="85" cy="450" r="1.3"/>
+                    <circle cx="288" cy="470" r="1"/><circle cx="505" cy="438" r="1.4"/><circle cx="718" cy="474" r="1"/>
+                  </g>
+                  <g class="map-labels" aria-hidden="true">
+                    <text x="52" y="140">SECTOR 08-A</text><text x="644" y="130">UNKNOWN SPACE</text>
+                    <text x="440" y="490">OUTER RIM · CHARTED SPACE</text>
+                  </g>
+                  <g class="routes" aria-hidden="true">
+                    <line class="route route-muted" x1="120" y1="235" x2="312" y2="152"/>
+                    <line class="route route-muted" x1="312" y1="152" x2="500" y2="282"/>
+                    <line class="route route-active" id="active-route" x1="120" y1="235" x2="500" y2="282"/>
+                    <circle class="route-pulse" cx="354" cy="264" r="3"/>
+                  </g>
+                  <g class="map-planet player-planet" transform="translate(120 235)" data-label="A" data-owner="player" data-x="120" data-y="235" role="button" tabindex="0" aria-label="Planet A, your colony">
+                    <circle class="planet-hit" r="25"/><circle class="planet-ring" r="17"/><circle class="planet-core" r="8"/>
+                    <circle class="planet-specular" cx="-2.5" cy="-2.5" r="2.2"/><text class="planet-label" y="39">A · SOLACE</text>
+                  </g>
+                  <g class="map-planet neutral-planet" transform="translate(312 152)" data-label="B" data-owner="neutral" data-x="312" data-y="152" role="button" tabindex="0" aria-label="Planet B, neutral system">
+                    <circle class="planet-hit" r="25"/><circle class="planet-ring" r="17"/><circle class="planet-core" r="8"/>
+                    <circle class="planet-specular" cx="-2.5" cy="-2.5" r="2.2"/><text class="planet-label" y="39">B · VESPER</text>
+                  </g>
+                  <g class="map-planet enemy-planet" transform="translate(500 282)" data-label="C" data-owner="enemy" data-x="500" data-y="282" role="button" tabindex="0" aria-label="Planet C, rival colony">
+                    <circle class="planet-hit" r="25"/><circle class="planet-ring" r="17"/><circle class="planet-core" r="8"/>
+                    <circle class="planet-specular" cx="-2.5" cy="-2.5" r="2.2"/><text class="planet-label" y="39">C · KESTREL</text>
+                  </g>
+                  <g class="map-planet neutral-planet" transform="translate(690 143)" data-label="D" data-owner="neutral" data-x="690" data-y="143" role="button" tabindex="0" aria-label="Planet D, neutral system">
+                    <circle class="planet-hit" r="25"/><circle class="planet-ring" r="17"/><circle class="planet-core" r="8"/>
+                    <circle class="planet-specular" cx="-2.5" cy="-2.5" r="2.2"/><text class="planet-label" y="39">D · NIMBUS</text>
+                  </g>
+                  <g class="map-planet neutral-planet" transform="translate(764 365)" data-label="E" data-owner="neutral" data-x="764" data-y="365" role="button" tabindex="0" aria-label="Planet E, neutral system">
+                    <circle class="planet-hit" r="25"/><circle class="planet-ring" r="17"/><circle class="planet-core" r="8"/>
+                    <circle class="planet-specular" cx="-2.5" cy="-2.5" r="2.2"/><text class="planet-label" y="39">E · LYRA</text>
+                  </g>
+                  <g class="map-planet player-planet" transform="translate(230 407)" data-label="F" data-owner="player" data-x="230" data-y="407" role="button" tabindex="0" aria-label="Planet F, your colony">
+                    <circle class="planet-hit" r="25"/><circle class="planet-ring" r="17"/><circle class="planet-core" r="8"/>
+                    <circle class="planet-specular" cx="-2.5" cy="-2.5" r="2.2"/><text class="planet-label" y="39">F · HAVEN</text>
+                  </g>
+                  <g class="map-planet enemy-planet" transform="translate(570 438)" data-label="G" data-owner="enemy" data-x="570" data-y="438" role="button" tabindex="0" aria-label="Planet G, rival colony">
+                    <circle class="planet-hit" r="25"/><circle class="planet-ring" r="17"/><circle class="planet-core" r="8"/>
+                    <circle class="planet-specular" cx="-2.5" cy="-2.5" r="2.2"/><text class="planet-label" y="39">G · REDSHIFT</text>
+                  </g>
+                </svg>
+              </div>
+              <footer class="map-footer">
+                <div class="map-legend"><span><i class="legend-dot yours"></i> YOURS</span><span><i class="legend-dot neutral"></i> NEUTRAL</span><span><i class="legend-dot rival"></i> RIVAL</span></div>
+                <span class="map-hint"><kbd>Click</kbd> or tap a planet to set an order</span>
+              </footer>
+            </article>
+
+            <aside class="panel order-panel">
+              <header class="panel-heading order-heading">
+                <div><p class="eyebrow">COMMAND ACTION</p><h2>Fleet deployment</h2></div>
+                <span class="command-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="m12 2 2.8 6.2L21 11l-6.2 2.8L12 20l-2.8-6.2L3 11l6.2-2.8L12 2Z"/></svg>
+                </span>
+              </header>
+              <p class="panel-description">Choose a route and send reinforcements across the sector.</p>
+              <form id="order-form">
+                <label class="field-label" for="origin-select">ORIGIN</label>
+                <div class="select-wrap origin-wrap">
+                  <span class="select-marker" aria-hidden="true"></span>
+                  <select id="origin-select" name="origin">
+                    <option value="A">A — Solace</option>
+                    <option value="F">F — Haven</option>
+                  </select>
+                  <svg class="select-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+                </div>
+                <div class="route-connector" aria-hidden="true"><span></span></div>
+                <label class="field-label" for="destination-select">DESTINATION</label>
+                <div class="select-wrap destination-wrap">
+                  <span class="select-marker" aria-hidden="true"></span>
+                  <select id="destination-select" name="destination">
+                    <option value="C">C — Kestrel</option>
+                    <option value="B">B — Vesper</option>
+                    <option value="D">D — Nimbus</option>
+                    <option value="E">E — Lyra</option>
+                    <option value="G">G — Redshift</option>
+                  </select>
+                  <svg class="select-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+                </div>
+                <div class="field-heading"><label class="field-label" for="ship-count">FLEET SIZE</label><span class="available-ships">42 available</span></div>
+                <div class="ship-count"><strong id="ship-count-value">14</strong><span>ships</span><span class="ship-count-cap">MAX 42</span></div>
+                <input id="ship-count" name="ships" type="range" min="1" max="42" value="14">
+                <div class="range-scale"><span>1</span><span>42 ships</span></div>
+                <button class="launch-button" type="submit"><span>Launch fleet</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 5l7 7-7 7"/></svg></button>
+              </form>
+              <div class="intel-note">
+                <span class="intel-icon" aria-hidden="true">i</span>
+                <p id="destination-intel">Kestrel is a rival system. Expect resistance.</p>
+              </div>
+            </aside>
+          </section>
+
+          <section class="bottom-grid">
+            <article class="panel fleet-panel">
+              <header class="panel-heading compact-heading"><div><p class="eyebrow">ON THE MOVE</p><h2>Fleet activity</h2></div><button class="text-button" type="button">View all <span>→</span></button></header>
+              <div class="fleet-row"><span class="fleet-symbol teal">↗</span><span class="fleet-route-copy"><strong>Solace <i>→</i> Vesper</strong><small>Task force · 28 ships</small></span><span class="fleet-status en-route"><i></i> 2 TURNS</span></div>
+              <div class="fleet-row"><span class="fleet-symbol violet">↗</span><span class="fleet-route-copy"><strong>Haven <i>→</i> Redshift</strong><small>Recon wing · 12 ships</small></span><span class="fleet-status en-route"><i></i> 1 TURN</span></div>
+              <div class="fleet-row"><span class="fleet-symbol amber">✓</span><span class="fleet-route-copy"><strong>Vesper <i>→</i> Solace</strong><small>Supply convoy · 8 ships</small></span><span class="fleet-status arrived"><i></i> ARRIVED</span></div>
+            </article>
+            <article class="panel signal-panel">
+              <header class="panel-heading compact-heading"><div><p class="eyebrow">SECTOR FEED</p><h2>Recent signals</h2></div><span class="feed-live"><span class="live-dot"></span> LIVE FEED</span></header>
+              <div class="signal-row"><span class="signal-time">04:12</span><span class="signal-type amber-type">INTEL</span><p>Unidentified signal detected near <strong>Lyra</strong>.</p></div>
+              <div class="signal-row"><span class="signal-time">03:48</span><span class="signal-type teal-type">COLONY</span><p>Production cycle complete on <strong>Haven</strong>.</p></div>
+              <div class="signal-row"><span class="signal-time">02:06</span><span class="signal-type violet-type">FLEET</span><p>Task force has entered <strong>Sector 08</strong>.</p></div>
+            </article>
+          </section>
+          <footer class="page-footer"><span>GALACTIC CONQUEST <i>·</i> COMMAND SYSTEMS ONLINE</span><span>MOCKUP PREVIEW <i>·</i> INTERACTIONS ARE A DEMO</span></footer>
+        </main>
+      </div>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
