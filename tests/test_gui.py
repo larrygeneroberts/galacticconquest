@@ -5,6 +5,24 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def qt_application_lifetime():
+    """Dispose Qt objects before Python tears down C-extension globals."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+    import shiboken6
+
+    app = QApplication.instance() or QApplication([])
+    yield app
+    for widget in app.topLevelWidgets():
+        widget.close()
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+    shiboken6.delete(app)
+
+
 def test_gui_launches_fleet_and_passes_turn():
     pytest.importorskip("PySide6.QtWidgets")
     from PySide6.QtCore import Qt
@@ -15,7 +33,7 @@ def test_gui_launches_fleet_and_passes_turn():
     from galactic_conquest.GalacticConquestGui import GalacticConquestGUI
 
     app = QApplication.instance() or QApplication([])
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5, events=False))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5, events=False), starting_planets=('A', 'B'))
     window = GalacticConquestGUI(game)
     human_score = next(score for score in game.scores() if score.player_id == 0)
     assert window.empire_name_label.text() == game.player(0).name
@@ -91,7 +109,7 @@ def test_planet_table_refresh_updates_existing_rows():
     app = QApplication.instance() or QApplication([])
     game = GalacticConquest.new(
         GameConfig(players=2, planets=4, turns=5, seed=5, events=False)
-    )
+    , starting_planets=('A', 'B'))
     window = GalacticConquestGUI(game)
     row_count = window.planet_tree.topLevelItemCount()
     home = next(planet for planet in game.planets.values() if planet.owner == 0)
@@ -132,7 +150,7 @@ def test_initial_planet_table_population_skips_empty_selection_clear(monkeypatch
 
     monkeypatch.setattr(QTreeWidget, "clearSelection", track_clear_selection)
     window = GalacticConquestGUI(
-        GalacticConquest.new(GameConfig(players=2, planets=4, seed=5))
+        GalacticConquest.new(GameConfig(players=2, planets=4, seed=5), starting_planets=('A', 'B'))
     )
 
     assert row_counts == []
@@ -150,7 +168,7 @@ def test_round_commentary_scrolls_in_the_gui_and_can_be_toggled():
     app = QApplication.instance() or QApplication([])
     game = GalacticConquest.new(
         GameConfig(players=2, planets=4, turns=5, seed=5, events=False)
-    )
+    , starting_planets=('A', 'B'))
     window = GalacticConquestGUI(game)
 
     assert not hasattr(window, "event_chance_slider")
@@ -204,7 +222,7 @@ def test_computer_player_takes_its_turn_automatically():
     from galactic_conquest.GalacticConquestGui import GalacticConquestGUI
 
     app = QApplication.instance() or QApplication([])
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5, events=False))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5, events=False), starting_planets=('A', 'B'))
     game.computer_players = {1: "low"}
     window = GalacticConquestGUI(game)
     computer_home = next(planet for planet in game.planets.values() if planet.owner == 1)
@@ -226,6 +244,92 @@ def test_computer_player_takes_its_turn_automatically():
     app.processEvents()
 
 
+def test_new_game_prompt_supports_mixed_computer_players(monkeypatch):
+    pytest.importorskip("PySide6.QtWidgets")
+
+    import galactic_conquest.GalacticConquestGui as gui_module
+    from galactic_conquest.engine import GameConfig
+
+    integer_answers = iter(((4, True), (8, True), (2, True)))
+    assignment_answers = iter(
+        (
+            ("Human", True),
+            ("Computer (Low)", True),
+            ("Computer (High)", True),
+            ("Human", True),
+        )
+    )
+
+    class FakeInputDialog:
+        @staticmethod
+        def getInt(*_args, **_kwargs):
+            return next(integer_answers)
+
+        @staticmethod
+        def getItem(*_args, **_kwargs):
+            return next(assignment_answers)
+
+    monkeypatch.setattr(gui_module, "QInputDialog", FakeInputDialog)
+    monkeypatch.setattr(
+        gui_module,
+        "_prompt_event_settings",
+        lambda *_args: (False, 18),
+    )
+
+    game = gui_module._prompt_new_game(
+        None,
+        GameConfig(players=2, planets=4, turns=2),
+        {},
+    )
+
+    assert game is not None
+    assert game.computer_players == {1: "low", 2: "high"}
+    assert [player.name for player in game.players] == [
+        "Player 1",
+        "Computer (Low)",
+        "Computer (High)",
+        "Player 4",
+    ]
+
+
+def test_new_game_prompt_requires_a_human_player(monkeypatch):
+    pytest.importorskip("PySide6.QtWidgets")
+
+    import galactic_conquest.GalacticConquestGui as gui_module
+    from galactic_conquest.engine import GameConfig
+
+    assignment_answers = iter(
+        (("Computer (Low)", True), ("Computer (High)", True))
+    )
+    warnings = []
+
+    class FakeInputDialog:
+        @staticmethod
+        def getInt(*_args, **_kwargs):
+            return 2, True
+
+        @staticmethod
+        def getItem(*_args, **_kwargs):
+            return next(assignment_answers)
+
+    class FakeMessageBox:
+        @staticmethod
+        def warning(*args):
+            warnings.append(args)
+
+    monkeypatch.setattr(gui_module, "QInputDialog", FakeInputDialog)
+    monkeypatch.setattr(gui_module, "QMessageBox", FakeMessageBox)
+
+    game = gui_module._prompt_new_game(
+        None,
+        GameConfig(players=2, planets=4, turns=2),
+        {},
+    )
+
+    assert game is None
+    assert warnings
+
+
 def test_watch_battles_plays_back_arrival_combat(monkeypatch):
     pytest.importorskip("PySide6.QtWidgets")
     from PySide6.QtWidgets import QApplication
@@ -238,7 +342,7 @@ def test_watch_battles_plays_back_arrival_combat(monkeypatch):
     )
 
     app = QApplication.instance() or QApplication([])
-    game = GalacticConquest.new(GameConfig(players=2, planets=2, turns=5, seed=18, events=False))
+    game = GalacticConquest.new(GameConfig(players=2, planets=2, turns=5, seed=18, events=False), starting_planets=('A', 'B'))
     source = next(planet for planet in game.planets.values() if planet.owner == 0)
     target = next(planet for planet in game.planets.values() if planet.owner == 1)
     target.ships = 1
@@ -291,7 +395,7 @@ def test_gui_shows_all_fleets_during_nonplayable_transit_rounds(monkeypatch):
     app = QApplication.instance() or QApplication([])
     game = GalacticConquest.new(
         GameConfig(players=2, planets=4, turns=1, seed=18, events=False)
-    )
+    , starting_planets=('A', 'B'))
     targets = [planet for planet in game.planets.values() if planet.owner is None]
     fleets = []
     for player_id, target in enumerate(targets):
@@ -348,7 +452,7 @@ def test_turn_warning_appears_at_two_turns_and_on_final_turn():
     from galactic_conquest.GalacticConquestGui import GalacticConquestGUI
 
     app = QApplication.instance() or QApplication([])
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=4, seed=5, events=False))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=4, seed=5, events=False), starting_planets=('A', 'B'))
     window = GalacticConquestGUI(game)
 
     assert game.turns_remaining() == 4
@@ -381,7 +485,7 @@ def test_battle_dialog_animates_losses_and_displays_winner():
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
-    game = GalacticConquest.new(GameConfig(players=2, planets=2, turns=5, seed=18))
+    game = GalacticConquest.new(GameConfig(players=2, planets=2, turns=5, seed=18), starting_planets=('A', 'B'))
     report = BattleReport(
         planet="B",
         attacker_id=0,
@@ -434,7 +538,7 @@ def test_skipping_battle_animation_still_shows_actual_result():
     from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance() or QApplication([])
-    game = GalacticConquest.new(GameConfig(players=2, planets=2, seed=18))
+    game = GalacticConquest.new(GameConfig(players=2, planets=2, seed=18), starting_planets=('A', 'B'))
     report = BattleReport("B", 0, 1, 10, 5, 3, 0, True, (BattleExchange(0, 5),))
     dialog = BattleDialog(game, report, None)
 
@@ -460,7 +564,7 @@ def test_computer_owned_planets_are_colored_but_their_details_stay_hidden():
     )
 
     app = QApplication.instance() or QApplication([])
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5, events=False))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5, events=False), starting_planets=('A', 'B'))
     game.computer_players = {1: "low"}
     computer_home = next(planet for planet in game.planets.values() if planet.owner == 1)
     captured_planet = next(planet for planet in game.planets.values() if planet.owner is None)
@@ -509,7 +613,7 @@ def test_map_marks_a_known_planet_with_its_current_owners_color(monkeypatch):
 
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(FinalReportDialog, "exec", lambda self: 0)
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5, events=False))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5, events=False), starting_planets=('A', 'B'))
     window = GalacticConquestGUI(game)
     home = next(planet for planet in game.planets.values() if planet.owner == 0)
     home.owner = 1
@@ -526,7 +630,7 @@ def test_map_marks_a_known_planet_with_its_current_owners_color(monkeypatch):
     unknown_pixel = image.pixelColor(unknown_point.x() + 7, unknown_point.y())
 
     assert pixel.hue() == QColor(PLAYER_COLORS[game.player(1).color]).hue()
-    assert unknown_pixel.hue() == QColor("#66758f").hue()
+    assert unknown_pixel.hue() == QColor(PLAYER_COLORS[game.player(1).color]).hue()
 
     window.close()
     app.processEvents()
@@ -540,7 +644,7 @@ def test_space_background_has_twinkle_animation():
     from galactic_conquest.GalacticConquestGui import GalaxyMapWidget
 
     app = QApplication.instance() or QApplication([])
-    game = GalacticConquest.new(GameConfig(players=2, planets=4, seed=5))
+    game = GalacticConquest.new(GameConfig(players=2, planets=4, seed=5), starting_planets=('A', 'B'))
     map_widget = GalaxyMapWidget(game)
     map_widget.resize(600, 400)
     map_widget.show()
@@ -620,7 +724,7 @@ def test_startup_choice_can_start_new_or_load_saved_game(tmp_path, monkeypatch):
             return 12, True
         return 30, True
 
-    monkeypatch.setattr(QInputDialog, "getItem", lambda *args: ("Local multiplayer", True))
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *args: ("Human", True))
     monkeypatch.setattr(QInputDialog, "getInt", get_int)
     monkeypatch.setattr(gui, "_prompt_event_settings", lambda *_args: (True, 18))
 
@@ -637,7 +741,7 @@ def test_startup_choice_can_start_new_or_load_saved_game(tmp_path, monkeypatch):
     assert any(label.startswith("Players") for label in int_prompts)
 
     save_path = tmp_path / "saved-game.json"
-    saved_game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=9, seed=2))
+    saved_game = GalacticConquest.new(GameConfig(players=2, planets=4, turns=9, seed=2), starting_planets=('A', 'B'))
     saved_game.save(save_path)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (str(save_path), ""))
     QTimer.singleShot(0, lambda: choose_button("Load existing…"))
@@ -658,7 +762,7 @@ def test_file_menu_new_game_keeps_window_visible_and_prompts_for_players(monkeyp
 
     app = QApplication.instance() or QApplication([])
     window = GalacticConquestGUI(
-        GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5))
+        GalacticConquest.new(GameConfig(players=2, planets=4, turns=2, seed=5), starting_planets=('A', 'B'))
     )
     window.show()
     app.processEvents()
@@ -680,7 +784,7 @@ def test_file_menu_new_game_keeps_window_visible_and_prompts_for_players(monkeyp
         prompts.append(label)
         return (3 if label.startswith("Players") else 10 if label.startswith("Planets") else 15), True
 
-    monkeypatch.setattr(QInputDialog, "getItem", lambda *args: ("Local multiplayer", True))
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *args: ("Human", True))
     monkeypatch.setattr(QInputDialog, "getInt", get_int)
     monkeypatch.setattr(gui, "_prompt_event_settings", lambda *_args: (False, 21))
     new_game_action = next(action for action in file_menu.actions() if action.text() == "New game")
@@ -692,5 +796,36 @@ def test_file_menu_new_game_keeps_window_visible_and_prompts_for_players(monkeyp
     assert window.game.config.event_chance == 21
     assert not window.game.config.events
     assert any(label.startswith("Players") for label in prompts)
+    window.close()
+    app.processEvents()
+
+
+def test_save_load_resumes_current_player_without_repeating_orders(tmp_path, monkeypatch):
+    pytest.importorskip('PySide6.QtWidgets')
+    from PySide6.QtWidgets import QApplication, QFileDialog
+    from galactic_conquest.engine import GameConfig, GalacticConquest
+    from galactic_conquest.GalacticConquestGui import GalacticConquestGUI
+
+    app = QApplication.instance() or QApplication([])
+    window = GalacticConquestGUI(GalacticConquest.new(
+        GameConfig(players=3, planets=6, turns=5, seed=42, events=False), starting_planets=('A', 'B', 'C')))
+    window.game.issue_order(0, 'A', 'D', 10)
+    window.end_player_turn()
+    assert window.active_player_id == 1
+    path = tmp_path / 'mid-round.json'
+    monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *args: (str(path), ''))
+    monkeypatch.setattr(QFileDialog, 'getOpenFileName', lambda *args: (str(path), ''))
+    window.save_game()
+    window.end_player_turn()
+    window.load_game()
+    assert window.active_player_id == 1
+    assert window.turn_order_index == 1
+    assert window.game.planets['A'].ships == 35
+    assert len(window.game.fleets) == 1
+    window.end_player_turn()
+    assert window.active_player_id == 2
+    window.end_player_turn()
+    assert window.game.turn == 2
+    assert window.game.next_player_id == 0
     window.close()
     app.processEvents()

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#090d18">
+    <title>Galactic Conquest</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <main id="app-shell" class="shell">
+      <aside id="game-sidebar" class="game-sidebar" hidden>
+        <a class="sidebar-brand" href="#game-content" aria-label="Galactic Conquest command center">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-name">GALACTIC<span>CONQUEST</span></span>
+        </a>
+        <p class="sidebar-label">COMMAND</p>
+        <nav class="sidebar-nav" aria-label="Command navigation">
+          <a class="sidebar-link active" href="#empire-overview" aria-current="page">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+            <span>Overview</span>
+          </a>
+          <a class="sidebar-link" href="#map-panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 1.5v4M22.5 12h-4M12 22.5v-4M1.5 12h4"/></svg>
+            <span>Galaxy map</span>
+          </a>
+          <a class="sidebar-link" href="#fleet-panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.7 6.1L21 11l-6.3 2.9L12 20l-2.7-6.1L3 11l6.3-2.9L12 2Z"/><path d="m19 16 .9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16Z"/></svg>
+            <span>Fleets</span>
+          </a>
+          <a class="sidebar-link" href="#intel-panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V5.8A1.8 1.8 0 0 1 5.8 4h12.4A1.8 1.8 0 0 1 20 5.8V20l-4-2-4 2-4-2-4 2Z"/><path d="M8 8h8M8 12h5"/></svg>
+            <span>Intelligence</span>
+          </a>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="connection"><i class="live-dot"></i><span>Fleet network online</span></div>
+          <div class="sidebar-commander">
+            <span class="commander-avatar" aria-hidden="true">GC</span>
+            <span class="commander-copy"><strong id="sidebar-player">Commander</strong><small>Campaign command</small></span>
+          </div>
+        </div>
+      </aside>
+
+      <header class="masthead">
+        <div class="masthead-brand">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <div class="brand-copy">
+            <p class="eyebrow">A turn-based strategy game</p>
+            <h1>Galactic <span>Conquest</span></h1>
+          </div>
+        </div>
+        <div class="topbar-breadcrumb">
+          <span>SECTOR 08</span><i>/</i><strong>COMMAND CENTER</strong>
+        </div>
+        <div class="masthead-meta">
+          <span class="command-status"><i class="live-dot"></i> Command systems online</span>
+          <div id="game-header-meta" class="game-header-meta" hidden>
+            <details id="game-settings" class="game-settings" hidden>
+              <summary class="turn-badge" aria-label="Game round and settings">
+                <i class="live-dot"></i><span id="turn-phase-label">ROUND</span><strong id="round-label">00</strong>
+              </summary>
+              <div class="settings-panel">
+                <div class="settings-turn">
+                  <h2 id="turn-title">Loading game</h2>
+                  <p>Current campaign status</p>
+                </div>
+              </div>
+            </details>
+            <span class="topbar-divider" aria-hidden="true"></span>
+            <div class="header-room-code"><span>ROOM</span><code id="room-code"></code></div>
+            <button id="copy-code" class="icon-button" type="button" aria-label="Copy room code">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section id="access-panel" class="card access-panel" hidden>
+        <p class="eyebrow">SERVER ACCESS</p>
+        <h2>Server access</h2>
+        <p>This hosted server requires an access code. Enter the code provided by its host.</p>
+        <form id="access-form" class="inline-form">
+          <label class="sr-only" for="access-code">Server access code</label>
+          <input id="access-code" type="password" autocomplete="current-password" required>
+          <button type="submit">Unlock</button>
+        </form>
+      </section>
+
+      <section id="home-panel" class="home-grid">
+        <section class="home-intro">
+          <div class="home-intro-copy">
+            <p class="eyebrow"><span class="eyebrow-line"></span> STRATEGIC OVERVIEW</p>
+            <h2>Build your legacy <span>among the stars.</span></h2>
+            <p>Chart new systems, command your fleets, and shape the frontier one turn at a time.</p>
+            <div class="home-promise"><span class="live-dot"></span> Your next campaign is ready when you are.</div>
+          </div>
+          <div class="home-orbit" aria-hidden="true">
+            <span class="orbit orbit-one"></span>
+            <span class="orbit orbit-two"></span>
+            <span class="orbit-planet orbit-planet-main"></span>
+            <span class="orbit-planet orbit-planet-small"></span>
+            <span class="orbit-star orbit-star-one"></span>
+            <span class="orbit-star orbit-star-two"></span>
+          </div>
+        </section>
+
+        <article class="card home-card create-card">
+          <div class="home-card-heading">
+            <span class="home-card-icon create-icon" aria-hidden="true">✦</span>
+            <div>
+              <p class="eyebrow">NEW CAMPAIGN</p>
+              <h2>Start a new game</h2>
+            </div>
+          </div>
+          <p>Set the scale of your campaign and command the first move.</p>
+          <form id="new-game-form" class="form-grid">
+            <label>
+              Game name (optional)
+              <input name="name" type="text" maxlength="60" placeholder="e.g. Sunday night conquest" autocomplete="off">
+            </label>
+            <label>
+              Players
+              <input name="players" type="number" min="2" max="7" value="2" required>
+            </label>
+            <label>
+              Planets
+              <input name="planets" type="number" min="2" max="40" value="20" required>
+            </label>
+            <label>
+              Player turns
+              <input name="turns" type="number" min="1" max="1000" value="20" required>
+            </label>
+            <label>
+              Event frequency
+              <select name="eventLevel">
+                <option value="low">Low</option>
+                <option value="medium" selected>Medium</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <label>Play mode<select name="playMode"><option value="shared_screen">Pass and play</option><option value="multiple_devices" selected>Separate devices</option></select></label>
+            <fieldset class="seat-assignment">
+              <legend>Player assignments</legend>
+              <p>Choose human seats and computer opponents. At least one seat must be human.</p>
+              <div id="player-assignments" class="seat-assignment-list"></div>
+            </fieldset>
+            <label class="check-row">
+              <input name="events" type="checkbox" checked>
+              Enable random events
+            </label>
+            <button type="submit"><span>Create game</span><span aria-hidden="true">→</span></button>
+          </form>
+        </article>
+
+        <article class="card home-card join-card">
+          <div class="home-card-heading">
+            <span class="home-card-icon join-icon" aria-hidden="true">↗</span>
+            <div>
+              <p class="eyebrow">REJOIN YOUR ALLIANCE</p>
+              <h2>Join a shared game</h2>
+            </div>
+          </div>
+          <p>Enter the game name or code from your host to continue the campaign.</p>
+          <form id="join-form" class="form-grid">
+            <label>
+              Game name or code
+              <input name="code" type="text" maxlength="60" autocomplete="off" required>
+            </label>
+            <button type="submit"><span>Join game</span><span aria-hidden="true">→</span></button>
+          </form>
+          <div class="join-note"><span class="live-dot"></span> Share your game name or code with your players.</div>
+        </article>
+      </section>
+
+      <section id="game-panel" hidden>
+        <section id="handoff-panel" class="card handoff-panel" hidden>
+          <span class="handoff-emblem" aria-hidden="true">✦</span>
+          <p class="eyebrow">PLAYER HANDOFF</p>
+          <h2><span id="ready-player">Next player</span>, ready?</h2>
+          <p>The game information is hidden until the next player is ready.</p>
+          <button id="ready-button" type="button"><span>I'm ready</span><span aria-hidden="true">→</span></button>
+        </section>
+        <div id="game-content">
+          <p id="notice" class="notice" role="status" aria-live="polite"></p>
+          <section id="lobby-panel" class="card" hidden>
+            <h2 id="lobby-heading">Choose your player name</h2>
+            <p>Share the game name or code. The game starts automatically when every human player has saved a seat and name. Computer players are ready automatically.</p>
+            <ul id="lobby-players" class="data-list"></ul>
+            <p id="seat-confirmation" role="status" hidden></p>
+            <form id="player-name-form" class="form-grid">
+              <label>Your seat<select id="lobby-seat" required></select></label>
+              <label>Your name<input id="player-name" type="text" minlength="1" maxlength="20" autocomplete="nickname" required></label>
+              <button type="submit">Save name and reserve seat</button>
+            </form>
+          </section>
+          <label id="seat-picker" hidden>Your seat<select id="player-seat"></select></label>
+          <section class="game-welcome">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-line"></span> STRATEGIC OVERVIEW</p>
+              <h2 id="game-name">Galactic Conquest</h2>
+              <p class="game-welcome-subtitle">Commanding <strong id="empire-name">Your empire</strong><i id="empire-color" class="empire-color" aria-hidden="true"></i></p>
+            </div>
+            <button id="end-turn" class="end-turn-button" type="button">End turn</button>
+          </section>
+
+          <section id="empire-overview" class="metric-grid" aria-label="Empire statistics">
+            <article class="metric-card">
+              <span class="metric-icon teal" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 1v3M23 12h-3M12 23v-3M1 12h3"/></svg></span>
+              <span class="metric-copy"><span>PLANETS CONTROLLED</span><strong id="metric-planets">—</strong></span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-icon violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 2 2.8 6.2L21 11l-6.2 2.8L12 20l-2.8-6.2L3 11l6.2-2.8L12 2Z"/></svg></span>
+              <span class="metric-copy"><span>FLEET STRENGTH</span><strong id="metric-ships">—</strong></span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-icon blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17.5 12 4l8 13.5H4Z"/><path d="m9 17.5 3-5 3 5"/></svg></span>
+              <span class="metric-copy"><span>IN TRANSIT</span><strong id="metric-transit">—</strong></span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-icon amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M17 7.5c0-1.7-2.2-3-5-3s-5 1.3-5 3 2.2 3 5 3 5 1.3 5 3-2.2 3-5 3-5-1.3-5-3"/></svg></span>
+              <span class="metric-copy"><span>PRODUCTION / TURN</span><strong id="metric-production">—</strong></span>
+            </article>
+            <article class="metric-card">
+              <span class="metric-icon red" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg></span>
+              <span class="metric-copy"><span>AVG. KILL RATE</span><strong id="metric-kill">—</strong></span>
+            </article>
+          </section>
+
+          <div class="dashboard-grid">
+            <div class="map-column">
+              <section id="map-panel" class="card map-card">
+                <div class="section-heading">
+                  <div>
+                    <p class="eyebrow">TACTICAL DISPLAY</p>
+                    <h2>Planetary systems <span class="map-coordinate">· OUTER RIM</span></h2>
+                  </div>
+                  <p class="map-key"><span class="map-live"><i class="live-dot"></i> LIVE</span><span class="key-dot owned"></span> Known owner
+                    <span class="key-dot unknown"></span> Undiscovered</p>
+                </div>
+                <div class="map-scroll">
+                  <svg id="galaxy-map" viewBox="0 0 80 48" role="group"
+                    aria-label="Interactive map of planetary systems"></svg>
+                </div>
+                <p class="map-caption">Tap or click a planet to set it as a fleet source or destination. Undiscovered planets appear dim; fleet routes and arrival times update each round.</p>
+              </section>
+            </div>
+
+            <aside class="command-column">
+              <section class="card orders-card">
+                <div class="panel-title-row">
+                  <div>
+                    <p class="eyebrow">COMMAND ACTION</p>
+                    <h2>Fleet deployment</h2>
+                  </div>
+                  <span class="panel-icon" aria-hidden="true">✦</span>
+                </div>
+                <p class="command-hint">Choose a friendly source and a destination.</p>
+                <form id="order-form" class="form-grid">
+                  <label>
+                    From
+                    <select name="origin" required></select>
+                  </label>
+                  <label>
+                    To
+                    <select name="destination" required></select>
+                  </label>
+                  <label>
+                    Ships to send
+                    <input name="ships" type="number" min="1" value="10" required>
+                  </label>
+                  <button id="send-order" type="submit"><span>Launch fleet</span><span aria-hidden="true">→</span></button>
+                </form>
+              </section>
+            </aside>
+          </div>
+
+          <div class="bottom-grid">
+            <section id="fleet-panel" class="card fleet-card">
+              <div class="panel-title-row">
+                <div>
+                  <p class="eyebrow">ON THE MOVE</p>
+                  <h2>Fleet activity</h2>
+                </div>
+                <span class="intel-count">LIVE</span>
+              </div>
+              <ul id="fleet-list" class="data-list"></ul>
+            </section>
+
+            <section id="intel-panel" class="card intel-card">
+              <div class="panel-title-row">
+                <div>
+                  <p class="eyebrow">SECTOR INTELLIGENCE</p>
+                  <h2>Known planets</h2>
+                </div>
+                <span class="intel-count">LIVE</span>
+              </div>
+              <ul id="planet-list" class="planet-list"></ul>
+            </section>
+          </div>
+        </div>
+
+        <section id="final-panel" class="card final-panel" hidden>
+          <p class="eyebrow">CAMPAIGN COMPLETE</p>
+          <h2>Final standings</h2>
+          <ol id="score-list" class="data-list"></ol>
+        </section>
+        <button id="leave-game" class="quiet-button leave-button" type="button">Back to game menu</button>
+        <div id="message-ticker" class="message-ticker" role="status"
+          aria-label="Galaxy bulletin" aria-live="polite" hidden>
+          <span class="ticker-label">Galaxy bulletin</span>
+          <div class="ticker-window">
+            <div id="ticker-track" class="ticker-track"></div>
+          </div>
+        </div>
+        </div>
+      </section>
+
+      <footer class="page-footer">
+        <p>Works in modern mobile and desktop browsers. Game rooms stay in server memory for 24 hours after activity.</p>
+      </footer>
+    </main>
+  </body>
+</html>

@@ -48,10 +48,14 @@ python GC.py
 
 `GC.py` launches the desktop GUI directly from the project directory. On launch,
 choose **New game** to start a fresh galaxy or **Load existing** to continue from
-a save file. You can also load a save directly with `python GC.py --load PATH`.
+a save file. Saves preserve the current player within a round, including orders
+already issued. Older saves without a player cursor resume at the first player.
+You can also load a save directly with `python GC.py --load PATH`.
 
-In the GUI, choose **File → New game → Single player vs computer** and select
-Low, Medium, or High difficulty for a computer opponent.
+In the GUI, choose **File → New game**, set the player count, and assign each
+seat to a human or a Low, Medium, or High computer opponent. You can combine
+human and computer players in the same game, but at least one seat must be
+human.
 Select a source and destination to see the travel time on the map and in Fleet
 Orders. **Game → Watch battles** optionally plays an animated battle scene with
 an orbiting ship, planet impacts, return fire, and actual losses and survivors.
@@ -78,11 +82,88 @@ remaining travel time; final results are shown after every fleet arrives.
 The final report also lists the current stats of every planet discovered by at
 least one player; planets never discovered remain hidden from the report.
 
+## Mobile web game
+
+The browser version works on Android, iOS, and desktop without a JavaScript
+build step. It supports pass-and-play on one device and shared games that
+players can join from separate devices. **Separate devices** is selected by default when creating
+a game to open its lobby. Each player joins by game name or code, chooses an
+available human seat, enters a name (1–20 characters), and presses **Save name
+and reserve seat**. Joining does not assign a player automatically. The creator
+also chooses a seat and names their player. The game starts automatically as
+soon as every human seat is ready; computer seats count as ready immediately. Reserved seats cannot be renamed by
+another browser during setup. Names and seat reservations survive refreshes in
+the same browser tab. Computer players wait until the game starts. Choose
+**Pass and play** to share one screen and start immediately. Game rules run through the same Python
+engine as the desktop game.
+
+Install the small web-server extra in the project virtual environment:
+
+```bash
+python -m pip install -e ".[web]"
+python -m galactic_conquest.web
+```
+
+Open <http://127.0.0.1:8000>. Create a game with an optional custom name (up to
+60 characters), choose the human and computer seats, then share its 32-character
+game code for other devices to join. Everyone who joins sees the game name;
+players can join using that name (case insensitive) or the game code.
+Custom names must be unique among active games. Unnamed games use their code. Computer
+opponents can be Low, Medium, or High difficulty and take their turns
+automatically. Human players take turns using the same game; the page refreshes
+shared state automatically. After a human player ends a turn, game details are
+hidden until the next human player presses **Ready**. The web version includes
+map discovery, fleet orders, random-event setup, transit rounds, and final
+standings. During playable turns, the map shows only the active player's fleet
+paths and ship markers; all fleet paths become visible in the post-turn transit
+phase.
+The bottom bulletin shows only general, public commentary; planet changes,
+fleet outcomes, and player-specific intel stay out of the ticker.
+
+Games are held in server memory, capped at 100 active games, and removed after
+24 hours without activity. Restarting the server clears all games. The game name or code grants control of that game, so share it only with its players.
+
+### Oracle Cloud test deployment
+
+Use an Ubuntu VM with Python 3.11 or newer and Git. Clone the repository,
+install the web extra, and run the app on the loopback interface:
+
+```bash
+git clone --branch mobile-support https://github.com/larrygeneroberts/galacticconquest.git galactic-conquest
+cd galactic-conquest
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[web]"
+export GC_WEB_ACCESS_CODE='replace-with-a-private-random-value-at-least-16-chars'
+python -m galactic_conquest.web --host 127.0.0.1 --port 8000
+```
+
+For phone access over the internet, put the app behind an HTTPS reverse proxy
+such as Caddy and set its upstream to `127.0.0.1:8000`. Configure DNS for the
+VM and allow inbound TCP ports 80 and 443 in the OCI network security list and
+the VM firewall. A minimal Caddy site is:
+
+```text
+game.example.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+Each device enters the server access code once per browser tab, then joins with
+the game code. Do not commit the access code or expose the app over plain HTTP
+on a public network. Direct remote binding is disabled unless
+`GC_WEB_ACCESS_CODE` is set to a value of at least 16 characters; HTTPS is
+still required for public use. The `mobile-support` branch must be pushed to
+GitHub before it can be cloned onto the Oracle VM.
+
 The terminal edition can be launched without the GUI extra:
 
 ```bash
-python -m galactic_conquest.GalacticConquest
+python -m galactic_conquest.terminal
 ```
+
+The previous `python -m galactic_conquest.GalacticConquest` command remains
+available for compatibility.
 
 For a CLI-only setup, install just the test tools with
 `python -m pip install -e ".[dev]"`; GUI-specific tests will be skipped when
@@ -91,23 +172,33 @@ no `PYTHONPATH` setting is required when launching it from the project root.
 
 ## Planet discovery
 
-Planet locations are visible from the start, but owner, ship count, production,
-and kill rate are hidden until each player captures a planet. Discovery is
-personal and persists if a planet is later lost. Saves preserve each player's
-discovered planets. In single-player games, the map uses the computer's color
-for its occupied planets so its territory is visible; undiscovered planet
-details such as ship counts and production remain hidden.
+Each player starts on a randomly selected, distinct planet with the same starting
+ship count, production, and kill rate. Planet locations and ownership colors are
+visible from the start and update when planets change hands. Ship count,
+production, and kill rate remain hidden until each player captures a planet.
+Discovery is personal and persists if a planet is later lost. Saves preserve
+each player's discovered planets. Fleet destinations start blank; select a
+target on the map or in Fleet Orders before sending ships.
 
 ## Project layout
 
 - `src/galactic_conquest/` — game package
+  - `engine.py` — game state, rules, and persistence
+  - `ai.py`, `reports.py`, `terminal.py` — computer-player strategy, shared reports, and terminal interface
+  - `GalacticConquestGui.py` — desktop application window and startup
+  - `gui/` — desktop widgets, dialogs, and shared theme
+  - `web.py` and `web_static/` — mobile web interface
 - `tests/` — automated tests
 - `.github/workflows/tests.yml` — runs tests on pushes and pull requests
 
 ## Development
 
 Add game code under `src/galactic_conquest/` and matching tests under `tests/`.
-The GitHub Actions workflow runs the test suite on Python 3.11, 3.12, and 3.13.
+The GitHub Actions workflow runs engine and web tests on Python 3.11, 3.12,
+and 3.13, and GUI tests on Python 3.12 and 3.13. Linux/Python 3.11 with Qt 6.12
+passes the GUI assertions but crashes in C-extension cleanup at interpreter
+shutdown, so that combination is excluded from GUI CI. Use Python 3.12 or
+newer for desktop acceptance testing on Linux.
 
 ## Publish to GitHub
 
@@ -118,6 +209,6 @@ license; those files are already present here. Then run from this directory:
 ```bash
 git add .
 git commit -m "Initial Galactic Conquest project scaffold"
-git remote add origin https://github.com/larrygeneroberts/galactic-conquest.git
+git remote add origin https://github.com/larrygeneroberts/galacticconquest.git
 git push -u origin main
 ```
