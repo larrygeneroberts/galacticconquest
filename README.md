@@ -120,8 +120,68 @@ phase.
 The bottom bulletin shows only general, public commentary; planet changes,
 fleet outcomes, and player-specific intel stay out of the ticker.
 
-Games are held in server memory, capped at 100 active games, and removed after
-24 hours without activity. Restarting the server clears all games. The game name or code grants control of that game, so share it only with its players.
+The command-line server saves games in `.gc-data/games.sqlite3`, with a cap of
+100 rooms and expiration after 30 days without activity. Games, reservations,
+turn progress, messages, reports, and replays survive server restarts. Use
+`--data-file /absolute/path/games.sqlite3` or `GC_DATA_FILE` to choose a stable
+location and back up that file. Run one server process; its Waitress threads
+share the same room state. Multiple independent worker processes are not
+supported by this experimental snapshot store. Existing games in an older
+server's memory are not migrated automatically.
+
+After reserving a seat, use **Copy my private rejoin link** to resume as that
+player on another device. The link contains the player's seat credential in
+its URL fragment and grants control of that seat. Keep it private. Ordinary
+game names and codes still open the lobby without assigning a player.
+
+### Experimental player engagement features
+
+These features are being developed on `experimental/player-engagement`.
+
+- **Pacing and notifications:** Experimental game options offer 1-, 5-, or
+  15-minute turns or 24-hour turns. Choose a reminder-only deadline, skip the
+  absent player, or let a Medium computer act for that turn. Deadlines are
+  evaluated on the next room request; an unattended server does not run a
+  separate scheduler. Turn notifications are opt-in, can be disabled, and
+  require an open browser tab and browser notification support. They are not
+  background push notifications when the browser is closed.
+- **Private feedback:** My round reports show captures, losses, arriving
+  fleets, production changes, and battle forces and survivors. The latest 30 round reports are kept per player. Only involved
+  players see their battle reports; the general bulletin remains public.
+- **Upgrades:** During your turn, spend 20 ships stationed on one of your
+  planets for +1 production (cap 12) or +5 combat rating (cap 85%). The latter
+  affects the garrison and ships launched afterward. Upgrades trade immediate
+  fleet strength for longer-term growth or combat effectiveness.
+- **Teams and diplomacy:** Enter one team number per seat, such as `1,1,2,2`.
+  Teammates share discovered intelligence and fleet routes, and arriving
+  friendly fleets reinforce rather than attack. Human opponents in games
+  with at least three remaining team groups can propose and mutually accept
+  a permanent alliance. At least one opposing team must remain. Everyone,
+  team-only, and direct messages are available; joining a team does not reveal
+  its older private messages.
+- **Galaxy variety:** Balanced starts spread home planets apart and give
+  neutral planets equal ship counts, production, and combat ratings. This
+  reduces starting variation without promising perfectly symmetrical maps.
+  Victory options include the existing score/last-surviving-team rules,
+  majority ownership, or claiming every planet. All games retain a turn
+  limit and resolve remaining fleets before scoring when that limit is reached.
+- **Replays and rematches:** Finished campaigns reveal an ownership timeline
+  with a round slider and shareable replay link. Rematch preserves player
+  names, reserved seats, computer levels, and game options in a fresh galaxy.
+  Each participant can use the rematch button in the original game's final
+  view to enter the same new room. Challenge rematches retain the weekly seed.
+- **Challenges and records:** The weekly challenge uses a UTC ISO week seed,
+  balanced 20-planet galaxy, one human versus a High computer, 20 turns, and no
+  random events. Attempts are unlimited; the server lists each player name's
+  best completed score for the current week. This is a friendly name-based
+  leaderboard. Achievements recognize first conquest, five battle wins, a
+  five-world empire, and campaign victory. The browser remembers the best
+  finished score under each player name; clearing browser storage clears that
+  personal record.
+
+The access-code-protected `/api/metrics` endpoint reports room counts,
+started/completed campaigns, rematches, and average elapsed human turn time
+for rooms retained by the server.
 
 ### Oracle Cloud test deployment
 
@@ -129,7 +189,7 @@ Use an Ubuntu VM with Python 3.11 or newer and Git. Clone the repository,
 install the web extra, and run the app on the loopback interface:
 
 ```bash
-git clone --branch mobile-support https://github.com/larrygeneroberts/galacticconquest.git galactic-conquest
+git clone --branch experimental/player-engagement https://github.com/larrygeneroberts/galacticconquest.git galactic-conquest
 cd galactic-conquest
 python3 -m venv .venv
 source .venv/bin/activate
@@ -153,7 +213,7 @@ Each device enters the server access code once per browser tab, then joins with
 the game code. Do not commit the access code or expose the app over plain HTTP
 on a public network. Direct remote binding is disabled unless
 `GC_WEB_ACCESS_CODE` is set to a value of at least 16 characters; HTTPS is
-still required for public use. The `mobile-support` branch must be pushed to
+still required for public use. The `experimental/player-engagement` branch must be pushed to
 GitHub before it can be cloned onto the Oracle VM.
 
 The terminal edition can be launched without the GUI extra:
@@ -194,6 +254,10 @@ target on the map or in Fleet Orders before sending ships.
 ## Development
 
 Add game code under `src/galactic_conquest/` and matching tests under `tests/`.
+Run `python -m pytest` for engine, API, persistence, and GUI tests. With Node.js
+installed, run `node tests/client_engagement.test.mjs` for browser-client logic
+checks (no JavaScript dependencies are required). These mock DOM checks do not
+replace visual acceptance testing on desktop and mobile browsers.
 The GitHub Actions workflow runs engine and web tests on Python 3.11, 3.12,
 and 3.13, and GUI tests on Python 3.12 and 3.13. Linux/Python 3.11 with Qt 6.12
 passes the GUI assertions but crashes in C-extension cleanup at interpreter

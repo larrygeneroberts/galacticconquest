@@ -30,4 +30,5 @@ jobs:
       - name: Verify GUI dependencies
         if: matrix.python-version != '3.11'
         run: python -c "from PySide6.QtWidgets import QApplication"
+      - run: node tests/client_engagement.test.mjs
       - run: python -m pytest

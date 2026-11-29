@@ -31,6 +31,9 @@ class GameConfig:
     events: bool = True
     turn_messages: bool = True
     event_chance: int = NORMAL_EVENT_CHANCE
+    teams: list[int] | None = None
+    layout: str = "random"
+    victory: str = "score"
 
     def validate(self) -> None:
         if any(
@@ -45,6 +48,14 @@ class GameConfig:
             raise GameError("players must be between 2 and 7")
         if not self.players <= self.planets <= min(40, len(LABELS)):
             raise GameError("planets must be between the player count and 40")
+        if self.layout not in ("random", "balanced") or self.victory not in ("score", "majority", "domination"):
+            raise GameError("invalid galaxy layout or victory condition")
+        if self.teams is not None and (
+            not isinstance(self.teams, list) or len(self.teams) != self.players
+            or any(type(team) is not int or not 0 <= team < self.players for team in self.teams)
+            or len(set(self.teams)) < 2
+        ):
+            raise GameError("teams must assign every player to one of at least two teams")
         if self.turns < 1:
             raise GameError("turns must be at least 1")
         if (
@@ -185,6 +196,12 @@ class GalacticConquest:
             if (len(home_labels) != config.players or len(set(home_labels)) != config.players
                     or any(label not in LABELS[:config.planets] for label in home_labels)):
                 raise GameError("starting planets must name one distinct planet per player")
+        if config.layout == "balanced" and starting_planets is None:
+            selected = [rng.randrange(len(positions))]
+            while len(selected) < config.players:
+                selected.append(max((i for i in range(len(positions)) if i not in selected),
+                    key=lambda i: min(math.dist(positions[i], positions[j]) for j in selected)))
+            home_labels = [LABELS[i] for i in selected]
         home_owners = {label: player_id for player_id, label in enumerate(home_labels)}
         planets: dict[str, Planet] = {}
         for index, (x, y) in enumerate(positions):
@@ -199,7 +216,17 @@ class GalacticConquest:
                 kill_pct=55 if owner is not None else rng.randint(35, 50),
                 home=owner is not None,
             )
+        if config.layout == "balanced":
+            for planet in planets.values():
+                if planet.owner is None:
+                    planet.ships, planet.production, planet.kill_pct = 18, 3, 45
         return cls(config=config, players=players, planets=planets, fleets=[], rng=rng)
+
+    def team(self, player_id: int) -> int:
+        return self.config.teams[player_id] if self.config.teams is not None else player_id
+
+    def allied(self, first: int | None, second: int | None) -> bool:
+        return first is not None and second is not None and self.team(first) == self.team(second)
 
     def player(self, player_id: int) -> Player:
         return self.players[player_id]
@@ -385,7 +412,7 @@ class GalacticConquest:
     def _resolve_arrival(self, fleet: Fleet, record_battle: bool = False) -> list[str]:
         target = self.planet(fleet.destination)
         attacker = self.player(fleet.owner).name
-        if target.owner == fleet.owner:
+        if self.allied(target.owner, fleet.owner):
             target.ships += fleet.ships
             return [f"{attacker} reinforces {target.label} with {fleet.ships} ships."]
 
@@ -531,7 +558,14 @@ class GalacticConquest:
         living = {planet.owner for planet in self.planets.values() if planet.owner is not None}
         if self.turn > self.config.turns:
             return not self.fleets
-        return len(living) <= 1
+        coalitions = {self.team(owner) for owner in living}
+        if self.config.victory == "majority":
+            if any(sum(p.owner is not None and self.team(p.owner) == team for p in self.planets.values())
+                   > len(self.planets) // 2 for team in coalitions):
+                return True
+        if self.config.victory == "domination":
+            return len(coalitions) <= 1 and all(p.owner is not None for p in self.planets.values())
+        return len(coalitions) <= 1
 
     def is_transit_phase(self) -> bool:
         return self.turn > self.config.turns and bool(self.fleets)
@@ -539,8 +573,25 @@ class GalacticConquest:
     def turns_remaining(self) -> int:
         return max(0, self.config.turns - self.turn + 1)
 
+    def winning_team(self) -> int:
+        totals = {}
+        planets = {}
+        for score in self.scores():
+            team = self.team(score.player_id)
+            totals[team] = totals.get(team, 0) + score.value
+            planets[team] = planets.get(team, 0) + score.planets
+        if self.config.victory == "majority":
+            majority = next((team for team, count in planets.items() if count > len(self.planets)//2), None)
+            if majority is not None:
+                return majority
+        living = [team for team, count in planets.items() if count]
+        if len(living) == 1:
+            return living[0]
+        return max(totals, key=lambda team: totals[team])
+
     def winner(self) -> Score:
-        return self.scores()[0]
+        team = self.winning_team()
+        return next(score for score in self.scores() if self.team(score.player_id) == team)
 
     def to_dict(self) -> dict[str, object]:
         return {
