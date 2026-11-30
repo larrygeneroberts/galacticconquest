@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('../src/galactic_conquest/web_static/app.js', import.meta.url), 'utf8');
+new vm.Script(source);
 const prefix = source.slice(0, source.indexOf('$("#new-game-form input[name=players]").addEventListener'));
 
 function browser() {
@@ -118,4 +119,30 @@ await check('notification opt-in keeps background polling active', async () => {
   b.sandbox.localStorage.setItem('gc-turn-notifications', 'on');
   await interval();
   assert.equal(polls, 2);
+});
+
+await check('rename fields are available to the player and preserve edits while polling', () => {
+  const b = browser();
+  b.run('state=stateInput; renderEngagement()');
+  assert.equal(b.el('#rename-panel').hidden, true);
+  b.sandbox.stateInput.viewerPlayerId = 0;
+  b.run('renderEngagement()');
+  assert.equal(b.el('#rename-panel').hidden, false);
+  assert.equal(b.el('#rename-name').value, 'Alice');
+  b.el('#rename-name').value = 'Typing new name';
+  b.run('renderEngagement()');
+  assert.equal(b.el('#rename-name').value, 'Typing new name');
+});
+
+await check('failed game switch preserves the current room and unsaved lobby input', async () => {
+  const b = browser();
+  b.sandbox.apiMock = async path => {
+    if (path === '/api/games/join') return {code: 'b'.repeat(32)};
+    throw new Error('Room expired');
+  };
+  b.run('api=apiMock; gameCode="original-room";');
+  b.el('#player-name').value = 'Draft name';
+  await assert.rejects(b.run('loadGame("New room")'), /Room expired/);
+  assert.equal(b.run('gameCode'), 'original-room');
+  assert.equal(b.el('#player-name').value, 'Draft name');
 });

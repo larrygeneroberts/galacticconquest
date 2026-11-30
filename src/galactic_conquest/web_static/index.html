@@ -176,7 +176,7 @@
           <form id="join-form" class="form-grid">
             <label>
               Game name or code
-              <input name="code" type="text" maxlength="60" autocomplete="off" required>
+              <input name="code" type="text" maxlength="60" placeholder="Enter game name or 32-character code" autocomplete="off" required>
             </label>
             <button type="submit"><span>Join game</span><span aria-hidden="true">→</span></button>
           </form>
@@ -223,6 +223,20 @@
               <button id="enable-notifications" type="button">Enable turn notifications</button>
               <button id="rematch" type="button" hidden>Rematch with these players</button>
             </div>
+            <details id="rename-panel" hidden>
+              <summary>Change my player name</summary>
+              <form id="rename-form" class="form-grid">
+                <label>New player name<input id="rename-name" type="text" maxlength="20" autocomplete="nickname" required></label>
+                <button type="submit">Save new name</button>
+              </form>
+            </details>
+            <details>
+              <summary>Join another game</summary>
+              <form id="switch-game-form" class="form-grid">
+                <label>Game name or code<input name="code" type="text" maxlength="60" placeholder="Enter game name or 32-character code" autocomplete="off" required></label>
+                <button type="submit">Join game</button>
+              </form>
+            </details>
             <p id="achievement-list"></p>
             <p id="personal-record"></p>
             <details><summary>My round reports</summary><ul id="round-reports" class="data-list"></ul></details>

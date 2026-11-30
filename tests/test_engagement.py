@@ -224,3 +224,67 @@ def test_expiration_deletes_persisted_room_and_releases_its_name(tmp_path):
     assert restored.post('/api/games/join', json={'identifier': 'Reusable'}).status_code == 404
     assert restored.post('/api/games', json={'name': 'Reusable'}).status_code == 201
     assert created['code'] not in create_app(access_code='', storage_path=path).config['WEB_GAMES']
+
+
+def test_player_can_rename_own_seat_outside_their_turn_and_after_restart(tmp_path):
+    path = tmp_path / 'rename.sqlite3'
+    app = create_app(access_code='', storage_path=path)
+    client = app.test_client()
+    created, public, seats = room(client, name='Named campaign')
+    renamed = client.post('/api/game/rename', headers=seats[1], json={'name': '  New Captain  '})
+    assert renamed.status_code == 200
+    assert renamed.get_json()['viewerPlayerId'] == 1
+    assert renamed.get_json()['activePlayerId'] == 0
+    assert renamed.get_json()['empire']['name'] == 'New Captain'
+    duplicate = client.post('/api/game/rename', headers=seats[1], json={'name': 'CAPTAIN 0'})
+    assert duplicate.status_code == 409
+    restored = create_app(access_code='', storage_path=path).test_client()
+    assert state(restored, seats[1])['empire']['name'] == 'New Captain'
+    for identifier in (created['code'], ' NAMED CAMPAIGN '):
+        joined = restored.post('/api/games/join', json={'identifier': identifier})
+        assert joined.get_json()['code'] == created['code']
+    assert state(restored, public)['viewerPlayerId'] is None
+
+
+def test_lobby_rename_preserves_reservation_and_auto_start_readiness():
+    client = create_app(access_code='').test_client()
+    created = client.post('/api/games', json={'playMode': 'multiple_devices'}).get_json()
+    public = {'X-Game-Code': created['code']}
+    claim = client.post('/api/game/player', headers=public, json={'playerId': 0, 'name': 'Alice'}).get_json()
+    own = {**public, 'X-Player-ID': '0', 'X-Seat-Token': claim['seatToken']}
+    result = client.post('/api/game/rename', headers=own, json={'name': 'Captain Alice'}).get_json()
+    assert result['status'] == 'lobby'
+    assert result['players'][0]['ready'] and result['players'][0]['name'] == 'Captain Alice'
+    assert not result['players'][1]['ready']
+    client.post('/api/game/player', headers=public, json={'playerId': 1, 'name': 'Bob'})
+    assert state(client, own)['status'] == 'playing'
+
+
+@pytest.mark.parametrize('payload', [{}, {'name': None}, {'name': []}, {'name': ''},
+    {'name': ' '}, {'name': 'x'*21}, {'name': 'bad\nname'}, {'name': 'Alice', 'playerId': 0}])
+def test_invalid_rename_requests_do_not_change_names(payload):
+    client = create_app(access_code='').test_client()
+    _, _, seats = room(client)
+    response = client.post('/api/game/rename', headers=seats[1], json=payload)
+    assert response.status_code == 400
+    assert state(client, seats[1])['empire']['name'] == 'Captain 1'
+
+
+def test_rename_requires_matching_seat_credential():
+    client = create_app(access_code='').test_client()
+    _, public, seats = room(client)
+    for headers in (public, {**public, 'X-Player-ID': '1'}, {**seats[0], 'X-Player-ID': '1'}):
+        response = client.post('/api/game/rename', headers=headers, json={'name': 'Impostor'})
+        assert response.status_code == 403
+    assert state(client, seats[1])['empire']['name'] == 'Captain 1'
+
+
+def test_rematch_can_be_joined_using_its_displayed_name():
+    client = create_app(access_code='').test_client()
+    _, _, seats = room(client, turns=1)
+    for player_id in (0, 1, 2): client.post('/api/game/end-turn', headers=seats[player_id])
+    rematch = client.post('/api/game/rematch', headers=seats[0]).get_json()
+    current = state(client, {'X-Game-Code': rematch['code']})
+    joined = client.post('/api/games/join', json={'identifier': current['name'].upper()})
+    assert joined.status_code == 200
+    assert joined.get_json()['code'] == rematch['code']

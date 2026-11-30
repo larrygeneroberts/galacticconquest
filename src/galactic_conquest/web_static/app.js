@@ -729,12 +729,15 @@ async function loadGame(code) {
     method: "POST",
     body: JSON.stringify({ identifier: code.trim() }),
   });
-  if (gameCode !== joined.code) {
+  const previousCode = gameCode;
+  gameCode = joined.code;
+  let result;
+  try { result = await api("/api/game"); }
+  catch (error) { gameCode = previousCode; throw error; }
+  if (previousCode !== gameCode) {
     $("#lobby-seat").value = "";
     $("#player-name").value = "";
   }
-  gameCode = joined.code;
-  const result = await api("/api/game");
   localStorage.setItem(STORAGE_KEY, gameCode);
   if (result.playMode === "shared_screen" && sessionStorage.getItem(READY_KEY) === gameCode && result.status === "playing") {
     showReadyHandoff(result);
@@ -762,6 +765,12 @@ async function showError(error) {
 
 function renderEngagement() {
   const me = state.players.find(player => player.id === state.viewerPlayerId);
+  setVisible($("#rename-panel"), Boolean(me));
+  const renameKey = `${gameCode}:${state.viewerPlayerId}`;
+  if ($("#rename-name").dataset.player !== renameKey) {
+    $("#rename-name").value = me?.name || "";
+    $("#rename-name").dataset.player = renameKey;
+  }
   const active = state.status === "playing" && state.activePlayerId === state.viewerPlayerId;
   $("#copy-rejoin").disabled = !me || !sessionStorage.getItem(`gc-seat-token-${gameCode}`);
   $("#enable-notifications").textContent = localStorage.getItem("gc-turn-notifications") === "on"
@@ -909,7 +918,7 @@ $("#new-game-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("#join-form").addEventListener("submit", async (event) => {
+async function joinEnteredGame(event) {
   event.preventDefault();
   const code = new FormData(event.currentTarget).get("code");
   try {
@@ -917,7 +926,10 @@ $("#join-form").addEventListener("submit", async (event) => {
   } catch (error) {
     showError(error);
   }
-});
+}
+
+$("#join-form").addEventListener("submit", joinEnteredGame);
+$("#switch-game-form").addEventListener("submit", joinEnteredGame);
 
 $("#access-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1085,6 +1097,31 @@ $("#leave-game").addEventListener("click", () => {
   setVisible($("#game-settings"), false);
   setVisible($("#home-panel"), true);
   showNotice("");
+});
+
+$("#rename-panel").addEventListener("toggle", () => {
+  if ($("#rename-panel").open) {
+    $("#rename-name").value = state.players.find(player => player.id === state.viewerPlayerId)?.name || "";
+  }
+});
+
+$("#rename-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const oldName = state.players.find(player => player.id === state.viewerPlayerId)?.name;
+    const result = await api("/api/game/rename", {method: "POST", body: JSON.stringify({name: $("#rename-name").value})});
+    const newName = result.players.find(player => player.id === result.viewerPlayerId).name;
+    if (oldName) {
+      const oldKey = `gc-record-${oldName.toLocaleLowerCase()}`;
+      const newKey = `gc-record-${newName.toLocaleLowerCase()}`;
+      const best = Math.max(Number(localStorage.getItem(oldKey) || 0), Number(localStorage.getItem(newKey) || 0));
+      if (best) localStorage.setItem(newKey, String(best));
+    }
+    $("#rename-name").value = newName;
+    $("#rename-panel").open = false;
+    render(result);
+    showNotice(`Your player name is now ${newName}.`);
+  } catch (error) { showError(error); }
 });
 
 $("#copy-rejoin").addEventListener("click", async () => {

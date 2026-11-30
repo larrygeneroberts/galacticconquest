@@ -740,6 +740,26 @@ def create_app(
                 play_computer_turns(session)
             return jsonify(seatToken=seat_token, playerId=player_id)
 
+    @app.post("/api/game/rename")
+    def rename_player():
+        payload = json_object()
+        if payload is None or set(payload) != {"name"} or not isinstance(payload['name'], str):
+            return error_response("Enter your new player name.")
+        name = payload['name'].strip()
+        if not name or len(name) > 20 or not name.isprintable():
+            return error_response("Player name must be 1–20 characters without control characters.")
+        with app.config['GAME_LOCK']:
+            session = find_game()
+            if session is None:
+                return error_response("Game was not found.", 404)
+            viewer = viewer_player_id(session)
+            if viewer is None:
+                return error_response("Use your reserved seat or private rejoin link to change your name.", 403)
+            if any(p.id != viewer and p.name.casefold() == name.casefold() for p in session.engine.players):
+                return error_response("That player name is already in use.", 409)
+            session.engine.player(viewer).name = name
+            return jsonify(serialize_state(session, viewer))
+
     @app.post("/api/game/start")
     def start_game():
         with app.config["GAME_LOCK"]:
@@ -968,6 +988,7 @@ def create_app(
                 code = secrets.token_urlsafe(24)
                 next_game = WebGame(engine, active_players(engine), play_mode=session.play_mode,
                     name=(session.name[:40] + ' — rematch ' + code[:6]),
+                    join_name=(session.name[:40] + ' — rematch ' + code[:6]).casefold(),
                     seat_tokens=dict(session.seat_tokens), settings=copy.deepcopy(session.settings))
                 record_snapshot(next_game)
                 games_store[code] = next_game

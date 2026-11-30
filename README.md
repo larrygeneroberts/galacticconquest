@@ -134,6 +134,13 @@ player on another device. The link contains the player's seat credential in
 its URL fragment and grants control of that seat. Keep it private. Ordinary
 game names and codes still open the lobby without assigning a player.
 
+Use **Campaign tools → Change my player name** to rename your reserved player
+in the lobby or during a campaign. Names must be unique in that game and use
+1–20 characters. Your seat and private rejoin link remain valid; past chat
+messages retain the name used when they were sent. **Campaign tools → Join
+another game** accepts either a game code or custom game name, as does the
+join form on the main menu.
+
 ### Experimental player engagement features
 
 These features are being developed on `experimental/player-engagement`.
