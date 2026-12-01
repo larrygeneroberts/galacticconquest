@@ -560,7 +560,8 @@ function fleetsVisibleToCurrentPlayer(gameState) {
   if (!activePlayer) return [];
   return gameState.fleets.filter((fleet) => (
     Number.isInteger(fleet.ownerId)
-      ? fleet.ownerId === activePlayer.id
+      ? gameState.players.find(player => player.id === fleet.ownerId)?.team === activePlayer.team
+        && (activePlayer.team !== undefined || fleet.ownerId === activePlayer.id)
       : fleet.ownerName === activePlayer.name
   )).map((fleet) => ({
     ...fleet,
@@ -645,6 +646,7 @@ function render(nextState) {
   fillTicker(state.tickerMessages);
   fillOrders(state.planets, state.activePlayerId);
   syncMapPlanetSelection();
+  renderEngagement();
 
   setVisible($("#lobby-panel"), state.status === "lobby");
   if (state.status === "lobby") {
@@ -705,6 +707,10 @@ function render(nextState) {
       : "Round complete";
     $("#end-turn").textContent = "End turn";
     setVisible($("#final-panel"), false);
+    if (separate && state.viewerPlayerId !== state.activePlayerId) {
+      showNotice(activePlayer ? `Waiting for ${activePlayer.name} to finish their turn.` : "Waiting for the next turn.");
+      return;
+    }
     showNotice(activePlayer
       ? `Place orders for ${activePlayer.name}, then end the turn.${
         state.players.some((player) => player.computerSkill)
@@ -723,12 +729,15 @@ async function loadGame(code) {
     method: "POST",
     body: JSON.stringify({ identifier: code.trim() }),
   });
-  if (gameCode !== joined.code) {
+  const previousCode = gameCode;
+  gameCode = joined.code;
+  let result;
+  try { result = await api("/api/game"); }
+  catch (error) { gameCode = previousCode; throw error; }
+  if (previousCode !== gameCode) {
     $("#lobby-seat").value = "";
     $("#player-name").value = "";
   }
-  gameCode = joined.code;
-  const result = await api("/api/game");
   localStorage.setItem(STORAGE_KEY, gameCode);
   if (result.playMode === "shared_screen" && sessionStorage.getItem(READY_KEY) === gameCode && result.status === "playing") {
     showReadyHandoff(result);
@@ -738,7 +747,7 @@ async function loadGame(code) {
   }
   clearInterval(refreshTimer);
   refreshTimer = setInterval(async () => {
-    if (!gameCode || document.hidden) return;
+    if (!gameCode || (document.hidden && localStorage.getItem("gc-turn-notifications") !== "on")) return;
     try {
       acceptPolledState(await api("/api/game"));
     } catch (error) {
@@ -751,6 +760,105 @@ async function showError(error) {
   showNotice(error.message);
   if (error.message.includes("access code")) {
     setVisible($("#access-panel"), true);
+  }
+}
+
+function renderEngagement() {
+  const me = state.players.find(player => player.id === state.viewerPlayerId);
+  setVisible($("#rename-panel"), Boolean(me));
+  const renameKey = `${gameCode}:${state.viewerPlayerId}`;
+  if ($("#rename-name").dataset.player !== renameKey) {
+    $("#rename-name").value = me?.name || "";
+    $("#rename-name").dataset.player = renameKey;
+  }
+  const active = state.status === "playing" && state.activePlayerId === state.viewerPlayerId;
+  setVisible($("#delete-game"), Boolean(state.isHost));
+  $("#copy-rejoin").disabled = !(me && sessionStorage.getItem(`gc-seat-token-${gameCode}`))
+    && !(state.playMode === "shared_screen" && state.isHost);
+  $("#enable-notifications").textContent = localStorage.getItem("gc-turn-notifications") === "on"
+    ? "Disable turn notifications" : "Enable turn notifications";
+  $("#enable-notifications").disabled = !("Notification" in window) || Notification.permission === "denied";
+  const deadline = state.turnDeadline ? new Date(state.turnDeadline * 1000) : null;
+  $("#turn-deadline").textContent = deadline
+    ? `Turn due ${deadline.toLocaleString()}. Missed-turn policy: ${state.settings.absentPolicy}.`
+    : state.settings?.turnSeconds
+      ? `Turn timer: ${state.settings.turnSeconds / 60} minutes. Missed-turn policy: ${state.settings.absentPolicy}. ${state.status === "lobby" ? "Begins when the game starts." : "Inactive after player turns."}`
+      : "Turn timer is off.";
+  document.title = `${active ? "Your turn — " : ""}${state.name || "Galactic Conquest"}`;
+  const notificationKey = `gc-notified-${gameCode}`;
+  const turnKey = `${state.turn}:${state.activePlayerId}`;
+  if (active && "Notification" in window && Notification.permission === "granted"
+      && localStorage.getItem("gc-turn-notifications") === "on" && localStorage.getItem(notificationKey) !== turnKey) {
+    localStorage.setItem(notificationKey, turnKey);
+    try { new Notification("Your turn", {body: `${me.name}, your turn in ${state.name}.`}); } catch { /* Some mobile browsers require a service worker. */ }
+  }
+  $("#achievement-list").textContent = (state.achievements || []).length
+    ? `Achievements: ${state.achievements.join(" · ")}` : "Achievements: capture a planet to earn First conquest.";
+  const reports = $("#round-reports"); reports.replaceChildren();
+  for (const report of [...(state.reports || [])].reverse()) {
+    const row = document.createElement("li");
+    row.textContent = `Round ${report.round}: captured ${report.captured.join(", ") || "none"}; lost ${report.lost.join(", ") || "none"}; ${report.shipsLost} ships lost; ${(report.arrivals || []).length} fleets arrived; production ${report.production} (${report.productionChange >= 0 ? "+" : ""}${report.productionChange}).`;
+    for (const battle of report.battles) {
+      const detail = document.createElement("p");
+      detail.textContent = `${battle.planet}: ${battle.won ? "Victory" : "Defeat"}. Attackers ${battle.attackers} → ${battle.attackerSurvivors}; defenders ${battle.defenders} → ${battle.defenderSurvivors}.`;
+      row.append(detail);
+    }
+    reports.append(row);
+  }
+  const upgrade = $("#upgrade-planet"); const prior = upgrade.value; upgrade.replaceChildren();
+  for (const planet of state.planets.filter(p => p.known && p.ownerId === state.viewerPlayerId)) {
+    upgrade.add(new Option(`${planet.label} (${planet.ships} ships)`, planet.label));
+  }
+  if ([...upgrade.options].some(o => o.value === prior)) upgrade.value = prior;
+  $("#buy-upgrade").disabled = !active || !upgrade.options.length;
+  const recipients = $("#chat-recipient"); const recipient = recipients.value;
+  recipients.replaceChildren(new Option("Everyone", "everyone"), new Option("My team", "team"));
+  const alliances = $("#alliance-player"); const alliance = alliances.value; alliances.replaceChildren();
+  for (const player of state.players.filter(p => p.id !== state.viewerPlayerId)) {
+    recipients.add(new Option(player.name, String(player.id)));
+    if (!player.computerSkill && player.team !== me?.team) {
+      const offered = (state.allianceOffers || []).some(pair => pair[0] === player.id);
+      alliances.add(new Option(`${player.name}${offered ? " (offered alliance)" : ""}`, String(player.id)));
+    }
+  }
+  if ([...recipients.options].some(o => o.value === recipient)) recipients.value = recipient;
+  if ([...alliances.options].some(o => o.value === alliance)) alliances.value = alliance;
+  $("#send-chat").disabled = !me;
+  $("#offer-alliance").disabled = !me || state.status !== "playing" || !alliances.options.length;
+  $("#team-status").textContent = me ? `Your team: ${state.players.filter(p => p.team === me.team).map(p => p.name).join(", ")}` : "Reserve a seat to send messages.";
+  const chat = $("#chat-messages"); chat.replaceChildren();
+  for (const message of state.chat || []) {
+    const row = document.createElement("li");
+    const audience = message.audience === "everyone" ? "everyone" : message.audience === "team" ? "team" : state.players.find(p => String(p.id) === message.audience)?.name;
+    row.textContent = `${message.name} → ${audience}: ${message.message}`; chat.append(row);
+  }
+  setVisible($("#rematch"), Boolean(state.rematchAvailable));
+  setVisible($("#replay-panel"), state.status === "finished" && Boolean(state.replay?.length));
+  $("#replay-round").max = String(Math.max(0, (state.replay?.length || 1) - 1));
+  $("#team-results").textContent = state.settings?.teams
+    ? `Winning team: ${state.players.filter(p => p.team === state.winningTeam).map(p => p.name).join(" + ")}. Team scores: ${(state.teamScores || []).map(t => `${state.players.filter(p => p.team === t.team).map(p => p.name).join(" + ")}: ${t.value}`).join("; ")}` : "";
+  $("#personal-record").textContent = "";
+  if (state.status === "finished" && me) {
+    const mine = state.finalScores.find(score => score.name === me.name);
+    if (mine) {
+      const key = `gc-record-${me.name.toLocaleLowerCase()}`;
+      const best = Math.max(Number(localStorage.getItem(key) || 0), mine.value);
+      localStorage.setItem(key, String(best));
+      $("#personal-record").textContent = `Your best score in this browser: ${best}.`;
+    }
+  }
+  setVisible($("#challenge-panel"), Boolean(state.settings?.challenge));
+  if (state.status === "finished" && $("#replay-round").dataset.active === gameCode) drawReplay();
+  if (state.settings?.challenge) {
+    $("#challenge-week").textContent = `${state.settings.challenge}: fixed weekly galaxy. Unlimited attempts.`;
+    const boardKey = `${gameCode}:${state.status}`;
+    if ($("#challenge-leaderboard").dataset.loaded !== boardKey) {
+      $("#challenge-leaderboard").dataset.loaded = boardKey;
+      api(`/api/challenges?week=${encodeURIComponent(state.settings.challenge)}`).then(data => {
+        const board = $("#challenge-leaderboard"); board.replaceChildren();
+        for (const row of data.leaderboard) { const entry = document.createElement("li"); entry.textContent = `${row.name}: ${row.score}`; board.append(entry); }
+      }).catch(error => showNotice(error.message));
+    }
   }
 }
 
@@ -772,6 +880,10 @@ $("#new-game-form").addEventListener("submit", async (event) => {
   }
   const data = {
     name: String(form.get("name") || "").trim(),
+    layout: form.get("layout"), victory: form.get("victory"),
+    teams: String(form.get("teams") || "").trim() ? String(form.get("teams")).split(",").map(value => Number(value.trim()) - 1) : null,
+    turnSeconds: Number(form.get("turnSeconds")), absentPolicy: form.get("absentPolicy"),
+    weeklyChallenge: form.has("weeklyChallenge"),
     players: Number(form.get("players")),
     planets: Number(form.get("planets")),
     turns: Number(form.get("turns")),
@@ -796,7 +908,7 @@ $("#new-game-form").addEventListener("submit", async (event) => {
     render(result.state);
     clearInterval(refreshTimer);
     refreshTimer = setInterval(async () => {
-      if (!gameCode || document.hidden) return;
+      if (!gameCode || (document.hidden && localStorage.getItem("gc-turn-notifications") !== "on")) return;
       try {
         acceptPolledState(await api("/api/game"));
       } catch (error) {
@@ -808,7 +920,7 @@ $("#new-game-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("#join-form").addEventListener("submit", async (event) => {
+async function joinEnteredGame(event) {
   event.preventDefault();
   const code = new FormData(event.currentTarget).get("code");
   try {
@@ -816,7 +928,10 @@ $("#join-form").addEventListener("submit", async (event) => {
   } catch (error) {
     showError(error);
   }
-});
+}
+
+$("#join-form").addEventListener("submit", joinEnteredGame);
+$("#switch-game-form").addEventListener("submit", joinEnteredGame);
 
 $("#access-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -986,6 +1101,110 @@ $("#leave-game").addEventListener("click", () => {
   showNotice("");
 });
 
+$("#delete-game").addEventListener("click", async () => {
+  if (!confirm("Delete this game and its saved progress for everyone?")) return;
+  try {
+    await api("/api/game", {method: "DELETE"});
+    $("#leave-game").click();
+    showNotice("Game deleted.");
+  } catch (error) { showError(error); }
+});
+
+$("#rename-panel").addEventListener("toggle", () => {
+  if ($("#rename-panel").open) {
+    $("#rename-name").value = state.players.find(player => player.id === state.viewerPlayerId)?.name || "";
+  }
+});
+
+$("#rename-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const oldName = state.players.find(player => player.id === state.viewerPlayerId)?.name;
+    const result = await api("/api/game/rename", {method: "POST", body: JSON.stringify({name: $("#rename-name").value})});
+    const newName = result.players.find(player => player.id === result.viewerPlayerId).name;
+    if (oldName) {
+      const oldKey = `gc-record-${oldName.toLocaleLowerCase()}`;
+      const newKey = `gc-record-${newName.toLocaleLowerCase()}`;
+      const best = Math.max(Number(localStorage.getItem(oldKey) || 0), Number(localStorage.getItem(newKey) || 0));
+      if (best) localStorage.setItem(newKey, String(best));
+    }
+    $("#rename-name").value = newName;
+    $("#rename-panel").open = false;
+    render(result);
+    showNotice(`Your player name is now ${newName}.`);
+  } catch (error) { showError(error); }
+});
+
+$("#copy-rejoin").addEventListener("click", async () => {
+  const link = new URL(location.href);
+  const credentials = state.playMode === "shared_screen"
+    ? {game: gameCode, host: sessionStorage.getItem(`gc-host-${gameCode}`)}
+    : {game: gameCode, player: String(state.viewerPlayerId), seat: sessionStorage.getItem(`gc-seat-token-${gameCode}`)};
+  link.hash = new URLSearchParams(credentials).toString();
+  try { await navigator.clipboard.writeText(link.href); showNotice("Private rejoin link copied. Keep it for this player on any device."); }
+  catch { showNotice(`Your private rejoin link: ${link.href}`); }
+});
+
+$("#enable-notifications").addEventListener("click", async () => {
+  if (localStorage.getItem("gc-turn-notifications") === "on") {
+    localStorage.removeItem("gc-turn-notifications"); renderEngagement();
+    showNotice("Turn notifications disabled."); return;
+  }
+  if (!("Notification" in window)) return;
+  const permission = await Notification.requestPermission();
+  if (permission === "granted") { localStorage.setItem("gc-turn-notifications", "on"); renderEngagement(); }
+  showNotice(permission === "granted" ? "Turn notifications enabled while this tab is open." : "Turn notifications were not enabled.");
+});
+
+for (const [formId, endpoint, payload] of [
+  ["upgrade-form", "upgrade", () => ({planet: $("#upgrade-planet").value, kind: $("#upgrade-kind").value})],
+  ["chat-form", "chat", () => ({message: $("#chat-message").value, audience: $("#chat-recipient").value})],
+  ["alliance-form", "alliance", () => ({playerId: Number($("#alliance-player").value)})],
+]) {
+  $(`#${formId}`).addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      render(await api(`/api/game/${endpoint}`, {method: "POST", body: JSON.stringify(payload())}));
+      if (endpoint === "chat") $("#chat-message").value = "";
+    } catch (error) { showError(error); }
+  });
+}
+
+$("#rematch").addEventListener("click", async () => {
+  try {
+    const result = await api("/api/game/rematch", {method: "POST"});
+    if (result.hostToken) sessionStorage.setItem(`gc-host-${result.code}`, result.hostToken);
+    if (result.seatToken) {
+      sessionStorage.setItem(`gc-seat-${result.code}`, String(result.playerId));
+      sessionStorage.setItem(`gc-seat-token-${result.code}`, result.seatToken);
+    }
+    await loadGame(result.code);
+  } catch (error) { showError(error); }
+});
+
+function drawReplay() {
+  const frame = state.replay?.[Number($("#replay-round").value)];
+  if (!frame) return;
+  const planets = state.planets.map(planet => {
+    const historical = frame.planets.find(p => p.label === planet.label);
+    const owner = state.players.find(p => p.id === historical.ownerId);
+    return {...planet, ownerId: historical.ownerId, ownerColor: owner?.color || null};
+  });
+  renderMap(planets, []);
+  $("#replay-label").textContent = `Ownership at round ${frame.round}`;
+}
+
+$("#replay-round").addEventListener("input", () => {
+  $("#replay-round").dataset.active = gameCode;
+  drawReplay();
+});
+
+$("#copy-replay").addEventListener("click", async () => {
+  const link = new URL(location.href); link.hash = new URLSearchParams({game: gameCode}).toString();
+  try { await navigator.clipboard.writeText(link.href); showNotice("Replay link copied."); }
+  catch { showNotice(link.href); }
+});
+
 $("#game-sidebar").addEventListener("click", (event) => {
   const link = event.target.closest(".sidebar-link");
   if (!link) return;
@@ -1001,6 +1220,19 @@ $("#game-sidebar").addEventListener("click", (event) => {
 
 async function initialize() {
   try {
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    const rejoinCode = fragment.get("game");
+    if (rejoinCode && /^[A-Za-z0-9_-]{32}$/.test(rejoinCode)) {
+      localStorage.setItem(STORAGE_KEY, rejoinCode);
+      if (/^[A-Za-z0-9_-]{32}$/.test(fragment.get("host") || "")) {
+        sessionStorage.setItem(`gc-host-${rejoinCode}`, fragment.get("host"));
+      }
+      if (fragment.has("player") && fragment.has("seat")) {
+        sessionStorage.setItem(`gc-seat-${rejoinCode}`, fragment.get("player"));
+        sessionStorage.setItem(`gc-seat-token-${rejoinCode}`, fragment.get("seat"));
+      }
+      history.replaceState(null, "", location.pathname + location.search);
+    }
     const config = await api("/api/config");
     setVisible($("#access-panel"), config.requiresAccessCode);
     const savedCode = localStorage.getItem(STORAGE_KEY);

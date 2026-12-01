@@ -15,7 +15,7 @@ def computer_turn(game: GalacticConquest, player_id: int, skill: str) -> list[Fl
         for planet in game.planets.values()
         if planet.owner == player_id and planet.ships > 0
     ]
-    targets = [planet for planet in game.planets.values() if planet.owner != player_id]
+    targets = [planet for planet in game.planets.values() if not game.allied(planet.owner, player_id)]
     if not sources or not targets:
         return []
 

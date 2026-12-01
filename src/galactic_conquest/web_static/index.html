@@ -141,6 +141,16 @@
               </select>
             </label>
             <label>Play mode<select name="playMode"><option value="shared_screen">Pass and play</option><option value="multiple_devices" selected>Separate devices</option></select></label>
+            <details class="experimental-options">
+              <summary>Experimental game options</summary>
+              <label>Galaxy layout<select name="layout"><option value="random">Random</option><option value="balanced">Balanced starts</option></select></label>
+              <label>Victory<select name="victory"><option value="score">Score at turn limit</option><option value="majority">Control more than half the galaxy</option><option value="domination">Claim every planet</option></select></label>
+              <label>Teams (optional, one number per seat)<input name="teams" placeholder="1,1,2,2" aria-describedby="teams-help"></label>
+              <p id="teams-help">Leave blank for free-for-all, or use team numbers from 1 to the player count. Teammates reinforce each other and share intelligence.</p>
+              <label>Turn timer<select name="turnSeconds"><option value="0">Off</option><option value="60">1 minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="86400">24 hours</option></select></label>
+              <label>When a player misses the deadline<select name="absentPolicy"><option value="pause">Wait for player (reminder only)</option><option value="skip">Skip their turn</option><option value="computer">Computer takes this turn</option></select></label>
+              <label class="check-row"><input name="weeklyChallenge" type="checkbox">Weekly challenge (same balanced galaxy, 20 turns, one human versus High computer; other map settings are overridden)</label>
+            </details>
             <fieldset class="seat-assignment">
               <legend>Player assignments</legend>
               <p>Choose human seats and computer opponents. At least one seat must be human.</p>
@@ -166,7 +176,7 @@
           <form id="join-form" class="form-grid">
             <label>
               Game name or code
-              <input name="code" type="text" maxlength="60" autocomplete="off" required>
+              <input name="code" type="text" maxlength="60" placeholder="Enter game name or 32-character code" autocomplete="off" required>
             </label>
             <button type="submit"><span>Join game</span><span aria-hidden="true">→</span></button>
           </form>
@@ -203,6 +213,63 @@
               <p class="game-welcome-subtitle">Commanding <strong id="empire-name">Your empire</strong><i id="empire-color" class="empire-color" aria-hidden="true"></i></p>
             </div>
             <button id="end-turn" class="end-turn-button" type="button">End turn</button>
+          </section>
+
+          <section id="engagement-panel" class="card">
+            <h2>Campaign tools</h2>
+            <p id="turn-deadline" role="status"></p>
+            <div class="campaign-actions">
+              <button id="copy-rejoin" type="button">Copy my private rejoin link</button>
+              <button id="delete-game" type="button" hidden>Delete this game</button>
+              <button id="enable-notifications" type="button">Enable turn notifications</button>
+              <button id="rematch" type="button" hidden>Rematch with these players</button>
+            </div>
+            <details id="rename-panel" hidden>
+              <summary>Change my player name</summary>
+              <form id="rename-form" class="form-grid">
+                <label>New player name<input id="rename-name" type="text" maxlength="20" autocomplete="nickname" required></label>
+                <button type="submit">Save new name</button>
+              </form>
+            </details>
+            <details>
+              <summary>Join another game</summary>
+              <form id="switch-game-form" class="form-grid">
+                <label>Game name or code<input name="code" type="text" maxlength="60" placeholder="Enter game name or 32-character code" autocomplete="off" required></label>
+                <button type="submit">Join game</button>
+              </form>
+            </details>
+            <p id="achievement-list"></p>
+            <p id="personal-record"></p>
+            <details><summary>My round reports</summary><ul id="round-reports" class="data-list"></ul></details>
+            <details><summary>Planet upgrades — spend 20 stationed ships</summary>
+              <form id="upgrade-form" class="form-grid">
+                <label>Your planet<select id="upgrade-planet" required></select></label>
+                <label>Upgrade<select id="upgrade-kind"><option value="production">+1 production (maximum 12)</option><option value="defense">+5 combat rating (maximum 85%)</option></select></label>
+                <button id="buy-upgrade" type="submit">Buy upgrade</button>
+              </form>
+            </details>
+            <details><summary>Diplomacy and messages</summary>
+              <p id="team-status"></p>
+              <ul id="chat-messages" class="data-list"></ul>
+              <form id="chat-form" class="form-grid">
+                <label>Recipient<select id="chat-recipient"></select></label>
+                <label>Message<input id="chat-message" maxlength="500" required></label>
+                <button id="send-chat" type="submit">Send message</button>
+              </form>
+              <form id="alliance-form" class="form-grid">
+                <label>Propose alliance or accept their offer<select id="alliance-player" required></select></label>
+                <button id="offer-alliance" type="submit">Offer / accept alliance</button>
+              </form>
+              <p>Alliances join teams permanently, share discovered intelligence, and allow friendly reinforcement. At least one opposing team must remain.</p>
+            </details>
+            <section id="replay-panel" hidden>
+              <h3>Ownership replay</h3>
+              <label>Replay round <input id="replay-round" type="range" min="0" value="0"></label>
+              <p id="replay-label"></p>
+              <button id="copy-replay" type="button">Copy replay link</button>
+              <p id="team-results"></p>
+            </section>
+            <section id="challenge-panel" hidden><h3>Weekly challenge</h3><p id="challenge-week"></p><ol id="challenge-leaderboard"></ol></section>
           </section>
 
           <section id="empire-overview" class="metric-grid" aria-label="Empire statistics">

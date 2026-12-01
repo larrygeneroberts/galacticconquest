@@ -24,7 +24,9 @@ def test_web_creation_uses_random_homes_without_scenario_overrides():
     import pytest
     pytest.importorskip('flask')
     from galactic_conquest.web import create_app
-    client = create_app(access_code='').test_client()
+    app = create_app(access_code='')
+    app.config.update(CREATION_RATE_LIMIT=20, MAX_ROOMS_PER_CLIENT=20)
+    client = app.test_client()
     layouts = set()
     for _ in range(12):
         response = client.post('/api/games', json={'players': 2, 'planets': 20})

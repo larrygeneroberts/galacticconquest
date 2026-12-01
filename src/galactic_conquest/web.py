@@ -5,6 +5,9 @@ from __future__ import annotations
 import argparse
 import hmac
 import ipaddress
+import copy
+import hashlib
+from collections import OrderedDict, deque
 import os
 import re
 import secrets
@@ -16,6 +19,7 @@ from typing import Any
 
 from flask import Flask, jsonify, request, send_from_directory
 
+from .engagement import GameStore, record_round, record_snapshot, touch_turn, achievements, week_key
 from .ai import computer_turn
 from .engine import (
     COMPUTER_SKILLS,
@@ -29,7 +33,7 @@ from .engine import (
 
 WEB_ROOT = Path(__file__).with_name("web_static")
 GAME_CODE_PATTERN = re.compile(r"[A-Za-z0-9_-]{32}\Z")
-GAME_TTL_SECONDS = 24 * 60 * 60
+GAME_TTL_SECONDS = 30 * 24 * 60 * 60
 MAX_ACTIVE_GAMES = 100
 EVENT_LEVELS = {
     "low": max(MIN_EVENT_CHANCE, NORMAL_EVENT_CHANCE - 3),
@@ -68,7 +72,7 @@ class WebGame:
     )
     planet_events: list[PlanetEvent] = field(default_factory=list)
     next_planet_event_id: int = 1
-    last_access: float = field(default_factory=time.monotonic)
+    last_access: float = field(default_factory=time.time)
     initial_production_by_player: dict[int, dict[str, int]] = field(
         default_factory=dict
     )
@@ -78,6 +82,16 @@ class WebGame:
     started: bool = True
     host_token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     seat_tokens: dict[int, str] = field(default_factory=dict)
+    settings: dict = field(default_factory=dict)
+    reports: dict = field(default_factory=dict)
+    replay: list = field(default_factory=list)
+    chat: list = field(default_factory=list)
+    alliance_offers: list = field(default_factory=list)
+    rematch_code: str | None = None
+    turn_started_at: float = field(default_factory=time.time)
+    turn_durations: list = field(default_factory=list)
+    timed_out: list = field(default_factory=list)
+    creator_key: str = ""
 
 
 def _planet_event_label(message: str, planet_labels: set[str]) -> str | None:
@@ -123,25 +137,57 @@ def _planet_event_category(
     return "other"
 
 
+def token_matches(provided: str, expected: str | None) -> bool:
+    return bool(expected) and hmac.compare_digest(provided.encode('utf-8'), expected.encode('utf-8'))
+
+
 def create_app(
     *,
     games: dict[str, WebGame] | None = None,
     access_code: str | None = None,
+    storage_path: Path | None = None,
+    admin_code: str | None = None,
 ) -> Flask:
     """Create the web app; injectable storage keeps API tests isolated."""
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 16_384
     app.config["WEB_GAMES"] = {} if games is None else games
+    if storage_path is not None:
+        if games is not None:
+            raise ValueError("Use either injected games or persistent storage")
+        app.config["WEB_GAMES"] = GameStore(storage_path, WebGame, PlanetEvent)
     app.config["GAME_LOCK"] = threading.RLock()
     app.config["ACCESS_CODE"] = (
         os.environ.get("GC_WEB_ACCESS_CODE") if access_code is None else access_code
     )
 
+    app.config['ADMIN_CODE'] = os.environ.get('GC_WEB_ADMIN_CODE', '') if admin_code is None else admin_code
+    app.config['CREATION_RATE_LIMIT'] = int(os.environ.get('GC_CREATION_RATE_LIMIT', '5'))
+    app.config['MAX_ROOMS_PER_CLIENT'] = int(os.environ.get('GC_MAX_ROOMS_PER_CLIENT', '10'))
+    if not 1 <= app.config['CREATION_RATE_LIMIT'] <= 1000 or not 1 <= app.config['MAX_ROOMS_PER_CLIENT'] <= MAX_ACTIVE_GAMES:
+        raise ValueError("Invalid room creation limits")
+    for key in ('ACCESS_CODE', 'ADMIN_CODE'):
+        value = app.config[key]
+        if value and (not isinstance(value, str) or not value.isascii() or len(value) > 256):
+            raise ValueError(f"{key} must contain at most 256 ASCII characters")
+    if app.config['ADMIN_CODE'] and len(app.config['ADMIN_CODE']) < 16:
+        raise ValueError("Administrator code must contain at least 16 characters")
+    creation_attempts = OrderedDict()
+
     @app.before_request
     def require_access_code():
+        limits = {'X-Player-ID': 1, 'X-Game-Code': 32, 'X-Host-Token': 32,
+                  'X-Seat-Token': 32, 'X-Access-Code': 256, 'X-Admin-Code': 256}
+        for header, limit in limits.items():
+            value = request.headers.get(header, '')
+            if len(value) > limit or not value.isascii():
+                return jsonify(error="Malformed authentication header."), 400
+        player_id = request.headers.get('X-Player-ID')
+        if player_id is not None and (len(player_id) != 1 or player_id not in '0123456'):
+            return jsonify(error="Invalid player ID."), 400
         if request.path.startswith("/api/") and request.path != "/api/config":
             expected = app.config["ACCESS_CODE"]
-            if expected and not hmac.compare_digest(
+            if expected and not token_matches(
                 request.headers.get("X-Access-Code", ""), expected
             ):
                 return jsonify(error="A valid server access code is required."), 401
@@ -177,6 +223,10 @@ def create_app(
         return session.turn_order[session.turn_order_index]
 
     def viewer_player_id(session: WebGame) -> int | None:
+        if session.play_mode == "shared_screen" and not token_matches(
+            request.headers.get('X-Host-Token', ''), session.host_token
+        ):
+            return None
         raw_player_id = request.headers.get("X-Player-ID")
         if raw_player_id is None:
             return (
@@ -194,7 +244,7 @@ def create_app(
             return None
         if session.play_mode == "multiple_devices":
             expected = session.seat_tokens.get(player_id)
-            if expected is None or not hmac.compare_digest(
+            if expected is None or not token_matches(
                 expected, request.headers.get("X-Seat-Token", "")
             ):
                 return None
@@ -202,6 +252,11 @@ def create_app(
 
     def advance_player_turn(session: WebGame) -> None:
         engine = session.engine
+        current_player = session.turn_order[session.turn_order_index]
+        if current_player not in engine.computer_players:
+            session.turn_durations.append(max(0, time.time() - session.turn_started_at))
+        session.turn_durations = session.turn_durations[-7000:]
+        touch_turn(session)
         session.turn_order_index += 1
         if session.turn_order_index < len(session.turn_order):
             return
@@ -210,7 +265,9 @@ def create_app(
             label: planet.production
             for label, planet in engine.planets.items()
         }
-        round_messages = engine.resolve_round()
+        before_round = engine.to_dict()
+        round_messages = engine.resolve_round(record_battles=True)
+        record_round(session, before_round)
         for message in round_messages:
             label = _planet_event_label(message, set(engine.planets))
             if label is not None:
@@ -256,7 +313,7 @@ def create_app(
             advance_player_turn(session)
 
     def purge_expired() -> None:
-        now = time.monotonic()
+        now = time.time()
         games_store: dict[str, WebGame] = app.config["WEB_GAMES"]
         expired = [
             code
@@ -273,10 +330,22 @@ def create_app(
         session = app.config["WEB_GAMES"].get(code)
         if session is None:
             return None
-        if time.monotonic() - session.last_access > GAME_TTL_SECONDS:
+        if time.time() - session.last_access > GAME_TTL_SECONDS:
             del app.config["WEB_GAMES"][code]
             return None
-        session.last_access = time.monotonic()
+        session.last_access = time.time()
+        request.environ.setdefault("gc-dirty", set()).add(code)
+        limit = session.settings.get("turnSeconds", 0)
+        if (limit and active_player_id(session) is not None
+                and time.time() - session.turn_started_at >= limit
+                and session.settings.get("absentPolicy") != "pause"):
+            player_id = active_player_id(session)
+            if session.settings.get("absentPolicy") == "computer":
+                computer_turn(session.engine, player_id, "medium")
+            session.timed_out.append(dict(playerId=player_id, round=session.engine.turn))
+            session.timed_out = session.timed_out[-100:]
+            advance_player_turn(session)
+            play_computer_turns(session)
         return session
 
     def json_object() -> dict[str, Any] | None:
@@ -300,6 +369,10 @@ def create_app(
             discovered = set().union(*engine.discovered_planets.values())
         else:
             discovered = engine.discovered_planets.get(viewer_id, set())
+
+        if viewer_id is not None and engine.config.teams is not None:
+            discovered = set().union(*(labels for player_id, labels in engine.discovered_planets.items()
+                if engine.allied(player_id, viewer_id)))
 
         for player_id, labels in engine.discovered_planets.items():
             initial_by_planet = session.initial_production_by_player.setdefault(
@@ -330,7 +403,7 @@ def create_app(
                             break
                 else:
                     initial_production = session.initial_production_by_player.get(
-                        active_id, {}
+                        viewer_id, {}
                     ).get(planet.label, planet.production)
                 owner = engine.player(planet.owner) if planet.owner is not None else None
                 item.update(
@@ -355,17 +428,13 @@ def create_app(
                 ]
             planets.append(item)
 
-        if finished or (
-            viewer_id is None
-            and session.play_mode == "shared_screen"
-            and transit
-        ):
+        if finished or transit:
             visible_fleets = engine.fleets
         elif viewer_id is None:
             visible_fleets = []
         else:
             visible_fleets = [
-                fleet for fleet in engine.fleets if fleet.owner == viewer_id
+                fleet for fleet in engine.fleets if engine.allied(fleet.owner, viewer_id)
             ]
         fleets = []
         for fleet in visible_fleets:
@@ -389,7 +458,7 @@ def create_app(
             )
         state: dict[str, Any] = {
             "status": "lobby" if not session.started else "finished" if finished else "transit" if transit else "playing",
-            "isHost": hmac.compare_digest(request.headers.get("X-Host-Token", ""), session.host_token),
+            "isHost": token_matches(request.headers.get("X-Host-Token", ""), session.host_token),
             "canStart": all(player.id in session.seat_tokens for player in engine.players
                             if player.id not in engine.computer_players),
             "playMode": session.play_mode,
@@ -405,6 +474,7 @@ def create_app(
                     "id": player.id,
                     "name": player.name,
                     "color": player.color,
+                    "team": engine.team(player.id),
                     "computerSkill": engine.computer_players.get(player.id),
                     "ready": player.id in session.seat_tokens or player.id in engine.computer_players,
                 }
@@ -442,6 +512,24 @@ def create_app(
                 }
                 for score in engine.scores()
             ]
+        state.update(
+            settings=session.settings,
+            turnDeadline=(session.turn_started_at + session.settings.get("turnSeconds", 0)
+                          if active_id is not None and session.settings.get("turnSeconds") else None),
+            reports=session.reports.get(str(viewer_id), []) if viewer_id is not None else [],
+            achievements=achievements(engine, viewer_id),
+            chat=[m for m in session.chat if viewer_id is not None and (
+                m['audience'] == 'everyone' or m['sender'] == viewer_id
+                or m['audience'] == str(viewer_id)
+                or (m['audience'] == 'team' and viewer_id in m.get('recipients', [])))],
+            allianceOffers=[offer for offer in session.alliance_offers if viewer_id in offer],
+            rematchAvailable=finished and viewer_id is not None,
+            replay=session.replay if finished else [],
+            winningTeam=engine.winning_team() if finished else None,
+            teamScores=[dict(team=team, value=sum(score.value for score in engine.scores()
+                          if engine.team(score.player_id) == team))
+                        for team in sorted({engine.team(p.id) for p in engine.players})] if finished else [],
+        )
         return state
 
     def error_response(message: str, status: int = 400):
@@ -468,6 +556,20 @@ def create_app(
         payload = json_object()
         if payload is None:
             return error_response("Send game settings as a JSON object.")
+        creator_key = hashlib.sha256((request.remote_addr or 'unknown').encode()).hexdigest()
+        with app.config['GAME_LOCK']:
+            now = time.monotonic()
+            attempts = creation_attempts.setdefault(creator_key, deque())
+            creation_attempts.move_to_end(creator_key)
+            while len(creation_attempts) > 4096:
+                creation_attempts.popitem(last=False)
+            while attempts and now - attempts[0] >= 60:
+                attempts.popleft()
+            if len(attempts) >= app.config['CREATION_RATE_LIMIT']:
+                response = jsonify(error="Too many game creation attempts. Try again in a minute.")
+                response.headers['Retry-After'] = '60'
+                return response, 429
+            attempts.append(now)
         if set(payload) - {
             "players",
             "planets",
@@ -476,10 +578,23 @@ def create_app(
             "eventLevel",
             "computerPlayers",
             "playMode",
-            "name",
+            "name", "teams", "layout", "victory", "turnSeconds", "absentPolicy", "weeklyChallenge",
         }:
             return error_response("Game settings contain an unsupported field.")
 
+        if type(payload.get("weeklyChallenge", False)) is not bool:
+            return error_response("Weekly challenge must be boolean.")
+        challenge = week_key() if payload.get("weeklyChallenge") else None
+        if challenge:
+            payload = {**payload, 'players': 2, 'planets': 20, 'turns': 20,
+                'events': False, 'computerPlayers': [None, 'high'], 'teams': None,
+                'layout': 'balanced', 'victory': 'score', 'turnSeconds': 0}
+        turn_seconds = payload.get("turnSeconds", 0)
+        absent_policy = payload.get("absentPolicy", "pause")
+        if type(turn_seconds) is not int or turn_seconds not in (0, 60, 300, 900, 86400):
+            return error_response("Turn timer must be off, 1, 5, 15 minutes, or 24 hours.")
+        if absent_policy not in ("pause", "skip", "computer"):
+            return error_response("Absent policy must be pause, skip, or computer.")
         name = payload.get("name", "")
         if not isinstance(name, str):
             return error_response("Game name must be text.")
@@ -542,6 +657,9 @@ def create_app(
             turns=turns,
             events=events,
             event_chance=chance,
+            teams=payload.get("teams"), layout=payload.get("layout", "random"),
+            victory=payload.get("victory", "score"),
+            seed=sum((i+1)*ord(c) for i, c in enumerate(challenge)) if challenge else None,
         )
         try:
             names = [
@@ -567,6 +685,8 @@ def create_app(
         with app.config["GAME_LOCK"]:
             purge_expired()
             games_store: dict[str, WebGame] = app.config["WEB_GAMES"]
+            if sum(s.creator_key == creator_key for s in games_store.values()) >= app.config['MAX_ROOMS_PER_CLIENT']:
+                return error_response("This client has reached its room quota. Delete an owned room first.", 429)
             if len(games_store) >= MAX_ACTIVE_GAMES:
                 return error_response(
                     "The server has reached its active-game limit; try again later.",
@@ -584,10 +704,15 @@ def create_app(
                 name=name,
                 join_name=join_name,
                 started=play_mode != "multiple_devices",
+                creator_key=creator_key,
+                settings=dict(turnSeconds=turn_seconds, absentPolicy=absent_policy,
+                              challenge=challenge, teams=config.teams, layout=config.layout, victory=config.victory),
             )
+            record_snapshot(session)
             if session.started:
                 play_computer_turns(session)
             games_store[code] = session
+            request.environ.setdefault("gc-dirty", set()).add(code)
         state = serialize_state(session, creator_id if session.started else None)
         state["isHost"] = True
         return jsonify(code=code, hostToken=session.host_token, state=state), 201
@@ -612,7 +737,8 @@ def create_app(
             )
             if code is None:
                 return error_response("Game name or code was not found, or the game has expired.", 404)
-            games_store[code].last_access = time.monotonic()
+            games_store[code].last_access = time.time()
+            request.environ.setdefault("gc-dirty", set()).add(code)
             return jsonify(code=code)
 
     @app.get("/api/game")
@@ -645,14 +771,14 @@ def create_app(
                 return error_response("Choose a human player seat.")
             token = request.headers.get("X-Seat-Token", "")
             existing_token = session.seat_tokens.get(player_id)
-            if existing_token and not hmac.compare_digest(existing_token, token):
+            if existing_token and not token_matches(existing_token, token):
                 return error_response("That seat has already been chosen by another player.", 409)
             if any(p.id != player_id and p.name.casefold() == name.casefold()
                    for p in engine.players):
                 return error_response("That player name is already in use.", 409)
             # A browser may move its reservation to another available seat.
             for previous_id, previous_token in list(session.seat_tokens.items()):
-                if previous_id != player_id and hmac.compare_digest(previous_token, token):
+                if previous_id != player_id and token_matches(previous_token, token):
                     del session.seat_tokens[previous_id]
                     engine.player(previous_id).name = f"Player {previous_id + 1}"
             seat_token = existing_token or secrets.token_urlsafe(24)
@@ -661,8 +787,29 @@ def create_app(
             if all(p.id in session.seat_tokens or p.id in engine.computer_players
                    for p in engine.players):
                 session.started = True
+                touch_turn(session)
                 play_computer_turns(session)
             return jsonify(seatToken=seat_token, playerId=player_id)
+
+    @app.post("/api/game/rename")
+    def rename_player():
+        payload = json_object()
+        if payload is None or set(payload) != {"name"} or not isinstance(payload['name'], str):
+            return error_response("Enter your new player name.")
+        name = payload['name'].strip()
+        if not name or len(name) > 20 or not name.isprintable():
+            return error_response("Player name must be 1–20 characters without control characters.")
+        with app.config['GAME_LOCK']:
+            session = find_game()
+            if session is None:
+                return error_response("Game was not found.", 404)
+            viewer = viewer_player_id(session)
+            if viewer is None:
+                return error_response("Use your reserved seat or private rejoin link to change your name.", 403)
+            if any(p.id != viewer and p.name.casefold() == name.casefold() for p in session.engine.players):
+                return error_response("That player name is already in use.", 409)
+            session.engine.player(viewer).name = name
+            return jsonify(serialize_state(session, viewer))
 
     @app.post("/api/game/start")
     def start_game():
@@ -670,7 +817,7 @@ def create_app(
             session = find_game()
             if session is None:
                 return error_response("Game was not found.", 404)
-            if not hmac.compare_digest(request.headers.get("X-Host-Token", ""), session.host_token):
+            if not token_matches(request.headers.get("X-Host-Token", ""), session.host_token):
                 return error_response("Only the creator can start the game.", 403)
             if session.started:
                 return error_response("The game has already started.", 409)
@@ -779,12 +926,16 @@ def create_app(
                 return error_response("The game is already over.", 409)
             viewer_id = viewer_player_id(session)
             if engine.is_transit_phase():
-                if session.play_mode == "multiple_devices" and viewer_id is None:
+                if (session.play_mode == "multiple_devices" and viewer_id is None) or (
+                    session.play_mode == "shared_screen" and not token_matches(request.headers.get('X-Host-Token', ''), session.host_token)
+                ):
                     return error_response("Choose a player seat before advancing transit.", 409)
             elif viewer_id != active_player_id(session):
                 return error_response("Only the active player can end their turn.", 409)
             if engine.is_transit_phase():
-                engine.resolve_transit_round()
+                before_round = engine.to_dict()
+                engine.resolve_transit_round(record_battles=True)
+                record_round(session, before_round)
                 if engine.is_finished():
                     session.turn_order = []
                     session.turn_order_index = 0
@@ -792,6 +943,178 @@ def create_app(
                 advance_player_turn(session)
                 play_computer_turns(session)
             return jsonify(serialize_state(session, viewer_player_id(session)))
+
+    def participant(session):
+        viewer = viewer_player_id(session)
+        return viewer
+
+    @app.post("/api/game/upgrade")
+    def upgrade_planet():
+        payload = json_object()
+        if payload is None or set(payload) != {"planet", "kind"}:
+            return error_response("Choose a planet and upgrade.")
+        if not isinstance(payload['planet'], str) or payload['kind'] not in ("production", "defense"):
+            return error_response("Invalid upgrade.")
+        with app.config['GAME_LOCK']:
+            session = find_game()
+            if session is None: return error_response("Game not found.", 404)
+            viewer = participant(session)
+            if viewer is None or viewer != active_player_id(session):
+                return error_response("Upgrades require your active turn.", 409)
+            try: planet = session.engine.planet(payload['planet'])
+            except GameError as exc: return error_response(str(exc))
+            if planet.owner != viewer: return error_response("Choose your own planet.", 409)
+            kind = payload['kind']
+            attribute, increment, cap = ('production', 1, 12) if kind == 'production' else ('kill_pct', 5, 85)
+            if planet.ships < 20 or getattr(planet, attribute) >= cap:
+                return error_response("Upgrade requires 20 stationed ships and room below the cap.", 409)
+            planet.ships -= 20
+            setattr(planet, attribute, min(cap, getattr(planet, attribute)+increment))
+            return jsonify(serialize_state(session, viewer))
+
+    @app.post("/api/game/chat")
+    def send_chat():
+        payload = json_object()
+        if payload is None or set(payload) != {'message', 'audience'}:
+            return error_response("Choose a recipient and message.")
+        message, audience = payload['message'], payload['audience']
+        if not isinstance(message, str) or not message.strip() or len(message) > 500 or not message.isprintable():
+            return error_response("Messages must be 1–500 printable characters.")
+        if not isinstance(audience, str): return error_response("Invalid recipient.")
+        with app.config['GAME_LOCK']:
+            session = find_game()
+            if session is None: return error_response("Game not found.", 404)
+            viewer = participant(session)
+            if viewer is None: return error_response("Reserve a player seat first.", 403)
+            if audience not in ('everyone', 'team') and audience not in {str(p.id) for p in session.engine.players}:
+                return error_response("Invalid recipient.")
+            session.chat.append(dict(sender=viewer, name=session.engine.player(viewer).name,
+                audience=audience, message=message.strip(), at=time.time(),
+                recipients=[p.id for p in session.engine.players if session.engine.allied(p.id, viewer)] if audience == 'team' else []))
+            session.chat = session.chat[-100:]
+            return jsonify(serialize_state(session, viewer))
+
+    @app.post("/api/game/alliance")
+    def negotiate_alliance():
+        payload = json_object()
+        if payload is None or set(payload) != {'playerId'} or type(payload['playerId']) is not int:
+            return error_response("Choose another player.")
+        with app.config['GAME_LOCK']:
+            session = find_game()
+            if session is None: return error_response("Game not found.", 404)
+            viewer, target = participant(session), payload['playerId']
+            game = session.engine
+            if viewer is None or not session.started or game.is_finished() or game.is_transit_phase():
+                return error_response("Alliances require an active campaign and a reserved seat.", 409)
+            if target not in range(len(game.players)) or target in game.computer_players or game.allied(viewer, target):
+                return error_response("Choose another human opponent.")
+            teams = [game.team(p.id) for p in game.players]
+            living_teams = {game.team(p.owner) for p in game.planets.values() if p.owner is not None}
+            if len(living_teams) < 3 or teams[viewer] not in living_teams or teams[target] not in living_teams:
+                return error_response("At least one opposing team must remain.", 409)
+            if [target, viewer] in session.alliance_offers:
+                old, new = teams[target], teams[viewer]
+                game.config.teams = [new if team == old else team for team in teams]
+                session.settings['teams'] = game.config.teams
+                session.alliance_offers = [offer for offer in session.alliance_offers
+                                           if not game.allied(*offer)]
+            elif [viewer, target] not in session.alliance_offers:
+                session.alliance_offers.append([viewer, target])
+            return jsonify(serialize_state(session, viewer))
+
+    @app.post("/api/game/rematch")
+    def rematch():
+        with app.config['GAME_LOCK']:
+            session = find_game()
+            if session is None: return error_response("Game not found.", 404)
+            viewer = participant(session)
+            if viewer is None or not session.engine.is_finished():
+                return error_response("Rematches require a finished game and your reserved seat.", 409)
+            games_store = app.config['WEB_GAMES']
+            purge_expired()
+            if session.rematch_code not in games_store:
+                if len(games_store) >= MAX_ACTIVE_GAMES: return error_response("Server game limit reached.", 503)
+                if sum(s.creator_key == session.creator_key for s in games_store.values()) >= app.config['MAX_ROOMS_PER_CLIENT']:
+                    return error_response("Room quota reached. Delete an owned room before creating a rematch.", 429)
+                config = copy.deepcopy(session.engine.config)
+                if not session.settings.get('challenge'): config.seed = None
+                engine = GalacticConquest.new(config, [p.name for p in session.engine.players])
+                engine.computer_players = dict(session.engine.computer_players)
+                code = secrets.token_urlsafe(24)
+                next_game = WebGame(engine, active_players(engine), play_mode=session.play_mode,
+                    name=(session.name[:40] + ' — rematch ' + code[:6]),
+                    join_name=(session.name[:40] + ' — rematch ' + code[:6]).casefold(),
+                    host_token=session.host_token, creator_key=session.creator_key,
+                    seat_tokens=dict(session.seat_tokens), settings=copy.deepcopy(session.settings))
+                record_snapshot(next_game)
+                games_store[code] = next_game
+                request.environ.setdefault("gc-dirty", set()).add(code)
+                session.rematch_code = code
+                play_computer_turns(next_game)
+            code = session.rematch_code
+            result = dict(code=code, playerId=viewer, seatToken=games_store[code].seat_tokens.get(viewer))
+            if token_matches(request.headers.get('X-Host-Token', ''), session.host_token):
+                result['hostToken'] = games_store[code].host_token
+            return jsonify(result)
+
+    @app.get("/api/challenges")
+    def challenges():
+        week = request.args.get('week', week_key())
+        if re.fullmatch(r"[0-9]{4}-W(?:0[1-9]|[1-4][0-9]|5[0-3])", week) is None:
+            return error_response("Choose a valid ISO challenge week.")
+        with app.config['GAME_LOCK']:
+            purge_expired()
+            rows = []
+            for session in app.config['WEB_GAMES'].values():
+                if session.settings.get('challenge') == week and session.engine.is_finished():
+                    for score in session.engine.scores():
+                        if score.player_id not in session.engine.computer_players:
+                            rows.append(dict(name=session.engine.player(score.player_id).name, score=score.value))
+            best = {}
+            for row in rows:
+                key = row['name'].casefold()
+                if key not in best or row['score'] > best[key]['score']:
+                    best[key] = row
+            return jsonify(week=week, leaderboard=sorted(best.values(), key=lambda r: r['score'], reverse=True)[:20])
+
+    @app.delete("/api/game")
+    def delete_owned_game():
+        with app.config['GAME_LOCK']:
+            session = find_game()
+            if session is None:
+                return error_response("Game not found.", 404)
+            if not token_matches(request.headers.get('X-Host-Token', ''), session.host_token):
+                return error_response("Only the creator can delete this game.", 403)
+            del app.config['WEB_GAMES'][request.headers['X-Game-Code']]
+            return '', 204
+
+    @app.delete("/api/admin/games/<code>")
+    def delete_admin_game(code):
+        if not token_matches(request.headers.get('X-Admin-Code', ''), app.config['ADMIN_CODE']):
+            return error_response("Administrator access required.", 403)
+        with app.config['GAME_LOCK']:
+            if code not in app.config['WEB_GAMES']:
+                return error_response("Game not found.", 404)
+            del app.config['WEB_GAMES'][code]
+            return '', 204
+
+    @app.get("/api/metrics")
+    def metrics():
+        with app.config['GAME_LOCK']:
+            sessions = list(app.config['WEB_GAMES'].values())
+            durations = [duration for s in sessions for duration in s.turn_durations]
+            return jsonify(games=len(sessions), started=sum(s.started for s in sessions),
+                completed=sum(s.engine.is_finished() for s in sessions),
+                rematches=sum(s.rematch_code is not None for s in sessions),
+                averageTurnSeconds=sum(durations)/len(durations) if durations else 0)
+
+    @app.after_request
+    def save_games(response):
+        store = app.config['WEB_GAMES']
+        if isinstance(store, GameStore):
+            with app.config['GAME_LOCK']:
+                store.sync(request.environ.get("gc-dirty", ()))
+        return response
 
     return app
 
@@ -809,6 +1132,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run the Galactic Conquest web game.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--data-file", type=Path, default=Path(os.environ.get("GC_DATA_FILE", ".gc-data/games.sqlite3")))
     args = parser.parse_args()
     if not 1 <= args.port <= 65_535:
         parser.error("--port must be between 1 and 65535")
@@ -823,7 +1147,7 @@ def main() -> None:
 
     from waitress import serve
 
-    serve(create_app(access_code=access_code), host=args.host, port=args.port, threads=4)
+    serve(create_app(access_code=access_code, storage_path=args.data_file), host=args.host, port=args.port, threads=4)
 
 
 if __name__ == "__main__":

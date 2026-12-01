@@ -7,6 +7,12 @@ flask = pytest.importorskip("flask")
 from galactic_conquest.web import PlanetEvent, create_app
 
 
+def _host_headers(client, code):
+    """Explicit creator credentials for existing pass-and-play scenarios."""
+    session = client.application.config['WEB_GAMES'].get(code)
+    return {'X-Host-Token': session.host_token} if session and session.play_mode == 'shared_screen' else {}
+
+
 @pytest.fixture
 def client(monkeypatch):
     # These API scenarios use fixed homes so orders can name A and B explicitly.
@@ -52,7 +58,7 @@ def test_create_and_join_a_room_from_another_client(client):
     assert payload["state"]["empire"]["name"] == payload["state"]["players"][0]["name"]
 
     second_device = client.application.test_client()
-    joined = second_device.get("/api/game", headers={"X-Game-Code": code})
+    joined = second_device.get("/api/game", headers={"X-Game-Code": code, **_host_headers(client, code)})
 
     assert joined.status_code == 200
     assert joined.get_json()["players"] == payload["state"]["players"]
@@ -73,7 +79,7 @@ def test_computer_players_take_turns_between_human_players(client):
     assert created.status_code == 201
     payload = created.get_json()
     code = payload["code"]
-    headers = {"X-Game-Code": code}
+    headers = {"X-Game-Code": code, **_host_headers(client, code)}
     assert payload["state"]["activePlayerId"] == 0
     assert [
         player["computerSkill"] for player in payload["state"]["players"]
@@ -114,7 +120,7 @@ def test_planet_intel_includes_current_and_initial_production(client):
         json={"players": 2, "planets": 4, "turns": 2, "events": False},
     )
     code = created.get_json()["code"]
-    headers = {"X-Game-Code": code}
+    headers = {"X-Game-Code": code, **_host_headers(client, code)}
     engine = client.application.config["WEB_GAMES"][code].engine
     initial_production = engine.planets["C"].production
     engine.discovered_planets[0].add("C")
@@ -148,7 +154,7 @@ def test_turns_advance_then_transit_rounds_complete(client):
         },
     )
     code = created.get_json()["code"]
-    headers = {"X-Game-Code": code}
+    headers = {"X-Game-Code": code, **_host_headers(client, code)}
     session = client.application.config["WEB_GAMES"][code]
     session.engine.issue_order(0, "A", "B", 1)
     session.engine.fleets[0].turns_left = 3
@@ -189,7 +195,7 @@ def test_create_game_rejects_invalid_settings(client, payload):
 def test_game_code_is_required_and_unknown_codes_are_not_found(client):
     missing = client.get("/api/game")
     unknown = client.get(
-        "/api/game", headers={"X-Game-Code": "a" * 32}
+        "/api/game", headers={"X-Game-Code": "a" * 32, **_host_headers(client, "a" * 32)}
     )
 
     assert missing.status_code == 404
@@ -219,7 +225,7 @@ def test_order_requires_current_player_owned_origin(client):
     code = created.get_json()["code"]
     response = client.post(
         "/api/game/orders",
-        headers={"X-Game-Code": code},
+        headers={"X-Game-Code": code, **_host_headers(client, code)},
         json={"origin": "B", "destination": "A", "ships": 1},
     )
 
@@ -236,7 +242,7 @@ def test_fleet_order_is_shared_with_another_device(client):
     before_ships = created.get_json()["state"]["empire"]["ships"]
     order = client.post(
         "/api/game/orders",
-        headers={"X-Game-Code": code},
+        headers={"X-Game-Code": code, **_host_headers(client, code)},
         json={"origin": "A", "destination": "B", "ships": 3},
     )
 
@@ -245,7 +251,7 @@ def test_fleet_order_is_shared_with_another_device(client):
     assert order.get_json()["empire"]["ships"] == before_ships - 3
 
     joined_state = client.application.test_client().get(
-        "/api/game", headers={"X-Game-Code": code}
+        "/api/game", headers={"X-Game-Code": code, **_host_headers(client, code)}
     )
     assert len(joined_state.get_json()["fleets"]) == 1
 
@@ -256,7 +262,7 @@ def test_fleets_are_private_until_post_turn_transit_phase(client):
         json={"players": 2, "planets": 4, "turns": 1, "events": False},
     )
     code = created.get_json()["code"]
-    headers = {"X-Game-Code": code}
+    headers = {"X-Game-Code": code, **_host_headers(client, code)}
     engine = client.application.config["WEB_GAMES"][code].engine
     engine.issue_order(0, "A", "B", 1)
     engine.issue_order(1, "B", "A", 1)
@@ -285,7 +291,7 @@ def test_active_players_ship_progresses_along_its_route(client):
         json={"players": 2, "planets": 4, "turns": 2, "events": False},
     )
     code = created.get_json()["code"]
-    headers = {"X-Game-Code": code}
+    headers = {"X-Game-Code": code, **_host_headers(client, code)}
     engine = client.application.config["WEB_GAMES"][code].engine
     engine.planets["A"].x, engine.planets["A"].y = 0, 0
     engine.planets["B"].x, engine.planets["B"].y = 10, 0
@@ -312,7 +318,7 @@ def test_planet_event_persists_until_acknowledged_and_is_player_private(client):
         json={"players": 2, "planets": 4, "turns": 3, "events": True},
     )
     code = created.get_json()["code"]
-    headers = {"X-Game-Code": code}
+    headers = {"X-Game-Code": code, **_host_headers(client, code)}
     engine = client.application.config["WEB_GAMES"][code].engine
     planet = engine.planets["A"]
     event_pending = True
@@ -396,7 +402,7 @@ def test_planet_event_category_reflects_actual_planet_change(
         json={"players": 2, "planets": 4, "turns": 3, "events": True},
     )
     code = created.get_json()["code"]
-    headers = {"X-Game-Code": code}
+    headers = {"X-Game-Code": code, **_host_headers(client, code)}
     engine = client.application.config["WEB_GAMES"][code].engine
     planet = engine.planets["A"]
     if change == "ownership":
@@ -445,7 +451,7 @@ def test_event_acknowledgement_rejects_another_players_turn(client):
         json={"players": 2, "planets": 4, "turns": 2, "events": True},
     )
     code = created.get_json()["code"]
-    headers = {"X-Game-Code": code}
+    headers = {"X-Game-Code": code, **_host_headers(client, code)}
     session = client.application.config["WEB_GAMES"][code]
     session.planet_events.append(PlanetEvent(1, "A", "A test event."))
 
@@ -476,7 +482,7 @@ def test_ticker_only_shows_public_commentary_not_game_changes(
         json={"players": 2, "planets": 4, "turns": 3, "events": True},
     )
     code = created.get_json()["code"]
-    headers = {"X-Game-Code": code}
+    headers = {"X-Game-Code": code, **_host_headers(client, code)}
     engine = client.application.config["WEB_GAMES"][code].engine
     planet = engine.planets["A"]
     default_message = "Galactic command channels are standing by."
@@ -516,7 +522,7 @@ def test_reject_player_count_before_building_default_seats(client):
 
 def test_shared_screen_handoff_returns_next_players_intel(client):
     created = client.post('/api/games', json={'events': False}).get_json()
-    headers = {'X-Game-Code': created['code']}
+    headers = {'X-Game-Code': created['code'], **_host_headers(client, created['code'])}
     state = client.post('/api/game/end-turn', headers=headers).get_json()
     assert state['viewerPlayerId'] == state['activePlayerId'] == 1
     assert {p['label'] for p in state['planets'] if p['known']} == {'B'}
@@ -527,7 +533,7 @@ def test_multiple_device_seats_keep_their_intel_across_turns(client):
     created = client.post('/api/games', json={
         'playMode': 'multiple_devices', 'events': False,
     }).get_json()
-    room = {'X-Game-Code': created['code']}
+    room = {'X-Game-Code': created['code'], **_host_headers(client, created['code'])}
     tokens = {}
     for player_id in (0, 1):
         response = client.post('/api/game/player', headers=room,
@@ -550,7 +556,7 @@ def test_multiple_device_seats_keep_their_intel_across_turns(client):
 def test_map_ownership_updates_without_revealing_planet_stats(client):
     from galactic_conquest.engine import Fleet
     created = client.post('/api/games', json={'events': False}).get_json()
-    headers = {'X-Game-Code': created['code']}
+    headers = {'X-Game-Code': created['code'], **_host_headers(client, created['code'])}
     engine = client.application.config['WEB_GAMES'][created['code']].engine
     target = engine.planets['C']
     before = client.get('/api/game', headers=headers).get_json()
@@ -577,7 +583,7 @@ def test_custom_game_name_is_shared_with_joining_players(client, name, expected)
     assert created.status_code == 201
     payload = created.get_json()
     assert payload['state']['name'] == expected
-    headers = {'X-Game-Code': payload['code']}
+    headers = {'X-Game-Code': payload['code'], **_host_headers(client, payload['code'])}
     joined = client.application.test_client().get('/api/game', headers=headers)
     assert joined.get_json()['name'] == expected
     advanced = client.post('/api/game/end-turn', headers=headers)
@@ -608,7 +614,7 @@ def test_join_by_name_resolves_code_for_normal_game_requests(client, identifier)
     joined = client.post('/api/games/join', json={'identifier': identifier})
     assert joined.status_code == 200
     assert joined.get_json()['code'] == created['code']
-    state = client.get('/api/game', headers={'X-Game-Code': joined.get_json()['code']})
+    state = client.get('/api/game', headers={'X-Game-Code': joined.get_json()['code'], **_host_headers(client, joined.get_json()['code'])})
     assert state.get_json()['name'] == 'Friday campaign'
 
 
@@ -647,7 +653,7 @@ def test_multidevice_lobby_starts_when_last_human_saves_name(client):
         'playMode': 'multiple_devices', 'computerPlayers': ['low', None, None],
         'players': 3, 'events': False,
     }).get_json()
-    room = {'X-Game-Code': created['code']}
+    room = {'X-Game-Code': created['code'], **_host_headers(client, created['code'])}
     host = dict(room, **{'X-Host-Token': created['hostToken'], 'X-Player-ID': '1'})
     engine = client.application.config['WEB_GAMES'][created['code']].engine
     assert created['state']['status'] == 'lobby'
@@ -684,7 +690,7 @@ def test_multidevice_lobby_starts_when_last_human_saves_name(client):
 
 def test_lobby_reserved_seat_cannot_be_overwritten_and_owner_can_rename(client):
     created = client.post('/api/games', json={'playMode': 'multiple_devices'}).get_json()
-    room = {'X-Game-Code': created['code']}
+    room = {'X-Game-Code': created['code'], **_host_headers(client, created['code'])}
     first = client.post('/api/game/player', headers=room,
                         json={'playerId': 0, 'name': 'Alice'}).get_json()
     assert client.post('/api/game/player', headers=room,
@@ -707,11 +713,11 @@ def test_lobby_reserved_seat_cannot_be_overwritten_and_owner_can_rename(client):
 ])
 def test_lobby_rejects_invalid_player_names_or_seats(client, player_id, name):
     created = client.post('/api/games', json={'playMode': 'multiple_devices'}).get_json()
-    response = client.post('/api/game/player', headers={'X-Game-Code': created['code']},
+    response = client.post('/api/game/player', headers={'X-Game-Code': created['code'], **_host_headers(client, created['code'])},
                            json={'playerId': player_id, 'name': name})
     assert response.status_code == 400
     assert not any(p['ready'] for p in client.get('/api/game', headers={
-        'X-Game-Code': created['code']}).get_json()['players'])
+        'X-Game-Code': created['code'], **_host_headers(client, created['code'])}).get_json()['players'])
 
 
 def test_fresh_join_has_no_player_until_seat_is_reserved(client):
@@ -722,7 +728,7 @@ def test_fresh_join_has_no_player_until_seat_is_reserved(client):
     assert created['state']['empire'] is None
     other = client.application.test_client()
     joined = other.post('/api/games/join', json={'identifier': created['code']}).get_json()
-    room = {'X-Game-Code': joined['code']}
+    room = {'X-Game-Code': joined['code'], **_host_headers(client, joined['code'])}
     for headers in (room, dict(room, **{'X-Player-ID': '0'})):
         state = other.get('/api/game', headers=headers).get_json()
         assert state['status'] == 'lobby'
@@ -742,7 +748,7 @@ def test_one_human_and_computers_start_on_human_reservation(client):
         'playMode': 'multiple_devices', 'players': 3,
         'computerPlayers': ['low', None, 'high'], 'events': False,
     }).get_json()
-    room = {'X-Game-Code': created['code']}
+    room = {'X-Game-Code': created['code'], **_host_headers(client, created['code'])}
     assert [p['ready'] for p in created['state']['players']] == [True, False, True]
     assert created['state']['status'] == 'lobby'
     saved = client.post('/api/game/player', headers=room,
@@ -769,7 +775,7 @@ def test_simultaneous_final_reservations_start_only_once(client, monkeypatch):
         'playMode': 'multiple_devices', 'players': 3,
         'computerPlayers': ['low', None, None], 'events': False,
     }).get_json()
-    room = {'X-Game-Code': created['code']}
+    room = {'X-Game-Code': created['code'], **_host_headers(client, created['code'])}
 
     def reserve(player_id):
         with client.application.test_client() as device:
