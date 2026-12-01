@@ -1,6 +1,23 @@
 # Galactic Conquest
 
-A Python re-creation of the classic Galactic Conquest game.
+A Python modernization inspired by **Rick Raddatz's original Galactic Conquest
+(1987)**, bringing its space-conquest gameplay to desktop, terminal, and browser
+players.
+
+## Original game and special thanks
+
+**A huge thank you to Rick Raddatz for creating Galactic Conquest and for
+generously allowing us to use his code in this modernization effort.** His
+original game is the inspiration behind this project, and we are grateful for
+the opportunity to bring that experience to a new generation of players.
+
+Explore the original version:
+
+- [Download the original DOS game (ZIP)](https://www.galcon.com/history/files/gcdos.zip), linked from the [Galcon history page](https://www.galcon.com/history.html).
+- [Play the original game in your browser or download it at DOSGames.com](https://dosgames.com/game/galactic-conquest).
+- [Read Rick's original game documentation](https://www.gamesdatabase.org/Media/SYSTEM/Microsoft_DOS/Manual/formated/Galactic_Conquest.htm).
+
+See the [release notes](RELEASE_NOTES.md) for modernization highlights and credits.
 
 ## Requirements
 
