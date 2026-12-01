@@ -146,3 +146,33 @@ await check('failed game switch preserves the current room and unsaved lobby inp
   assert.equal(b.run('gameCode'), 'original-room');
   assert.equal(b.el('#player-name').value, 'Draft name');
 });
+
+await check('shared-screen private rejoin links restore host credentials', async () => {
+  const b = browser();
+  const code = 'a'.repeat(32), host = 'h'.repeat(32);
+  b.sandbox.location = {hash: `#game=${code}&host=${host}`, pathname: '/', search: ''};
+  b.sandbox.history = {replaceState() {}};
+  b.sandbox.apiMock = async () => ({requiresAccessCode: false});
+  b.sandbox.loadedMock = async () => {};
+  b.run('api=apiMock; loadGame=loadedMock;');
+  b.run(source.slice(source.indexOf('async function initialize()'), source.lastIndexOf('\ninitialize();')));
+  await b.run('initialize()');
+  assert.equal(b.sandbox.sessionStorage.getItem(`gc-host-${code}`), host);
+  Object.assign(b.sandbox.stateInput, {playMode: 'shared_screen', isHost: true, viewerPlayerId: 0});
+  b.run('state=stateInput; renderEngagement()');
+  assert.equal(b.el('#copy-rejoin').disabled, false);
+  assert.equal(b.el('#delete-game').hidden, false);
+});
+
+await check('API requests send the stored host token for pass-and-play', async () => {
+  const b = browser();
+  const code = 'a'.repeat(32), host = 'h'.repeat(32);
+  b.sandbox.Headers = Headers;
+  let received;
+  b.sandbox.fetch = async (_path, options) => { received = options.headers; return {status:200, ok:true, json:async()=>({})}; };
+  b.sandbox.sessionStorage.setItem(`gc-host-${code}`, host);
+  b.run(`gameCode=${JSON.stringify(code)};`);
+  await b.run('api("/api/game")');
+  assert.equal(received.get('X-Host-Token'), host);
+  assert.equal(received.get('X-Game-Code'), code);
+});

@@ -772,7 +772,9 @@ function renderEngagement() {
     $("#rename-name").dataset.player = renameKey;
   }
   const active = state.status === "playing" && state.activePlayerId === state.viewerPlayerId;
-  $("#copy-rejoin").disabled = !me || !sessionStorage.getItem(`gc-seat-token-${gameCode}`);
+  setVisible($("#delete-game"), Boolean(state.isHost));
+  $("#copy-rejoin").disabled = !(me && sessionStorage.getItem(`gc-seat-token-${gameCode}`))
+    && !(state.playMode === "shared_screen" && state.isHost);
   $("#enable-notifications").textContent = localStorage.getItem("gc-turn-notifications") === "on"
     ? "Disable turn notifications" : "Enable turn notifications";
   $("#enable-notifications").disabled = !("Notification" in window) || Notification.permission === "denied";
@@ -1099,6 +1101,15 @@ $("#leave-game").addEventListener("click", () => {
   showNotice("");
 });
 
+$("#delete-game").addEventListener("click", async () => {
+  if (!confirm("Delete this game and its saved progress for everyone?")) return;
+  try {
+    await api("/api/game", {method: "DELETE"});
+    $("#leave-game").click();
+    showNotice("Game deleted.");
+  } catch (error) { showError(error); }
+});
+
 $("#rename-panel").addEventListener("toggle", () => {
   if ($("#rename-panel").open) {
     $("#rename-name").value = state.players.find(player => player.id === state.viewerPlayerId)?.name || "";
@@ -1126,7 +1137,10 @@ $("#rename-form").addEventListener("submit", async event => {
 
 $("#copy-rejoin").addEventListener("click", async () => {
   const link = new URL(location.href);
-  link.hash = new URLSearchParams({game: gameCode, player: String(state.viewerPlayerId), seat: sessionStorage.getItem(`gc-seat-token-${gameCode}`)}).toString();
+  const credentials = state.playMode === "shared_screen"
+    ? {game: gameCode, host: sessionStorage.getItem(`gc-host-${gameCode}`)}
+    : {game: gameCode, player: String(state.viewerPlayerId), seat: sessionStorage.getItem(`gc-seat-token-${gameCode}`)};
+  link.hash = new URLSearchParams(credentials).toString();
   try { await navigator.clipboard.writeText(link.href); showNotice("Private rejoin link copied. Keep it for this player on any device."); }
   catch { showNotice(`Your private rejoin link: ${link.href}`); }
 });
@@ -1159,6 +1173,7 @@ for (const [formId, endpoint, payload] of [
 $("#rematch").addEventListener("click", async () => {
   try {
     const result = await api("/api/game/rematch", {method: "POST"});
+    if (result.hostToken) sessionStorage.setItem(`gc-host-${result.code}`, result.hostToken);
     if (result.seatToken) {
       sessionStorage.setItem(`gc-seat-${result.code}`, String(result.playerId));
       sessionStorage.setItem(`gc-seat-token-${result.code}`, result.seatToken);
@@ -1209,6 +1224,9 @@ async function initialize() {
     const rejoinCode = fragment.get("game");
     if (rejoinCode && /^[A-Za-z0-9_-]{32}$/.test(rejoinCode)) {
       localStorage.setItem(STORAGE_KEY, rejoinCode);
+      if (/^[A-Za-z0-9_-]{32}$/.test(fragment.get("host") || "")) {
+        sessionStorage.setItem(`gc-host-${rejoinCode}`, fragment.get("host"));
+      }
       if (fragment.has("player") && fragment.has("seat")) {
         sessionStorage.setItem(`gc-seat-${rejoinCode}`, fragment.get("player"));
         sessionStorage.setItem(`gc-seat-token-${rejoinCode}`, fragment.get("seat"));

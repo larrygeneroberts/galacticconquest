@@ -141,6 +141,39 @@ messages retain the name used when they were sent. **Campaign tools → Join
 another game** accepts either a game code or custom game name, as does the
 join form on the main menu.
 
+### Access control and room limits
+
+Pass-and-play rooms require the creator's private host credential to view
+player intelligence or control turns. A game name or code alone allows public
+spectating. The creator's browser saves the credential; **Copy my private
+rejoin link** also restores it on another device. Separate-device games
+continue to require each player's reserved-seat credential.
+
+By default, each client IP can attempt five room creations per minute and own
+at most ten saved rooms, including finished games. The server-wide cap remains
+100 rooms. Exceeding a client limit returns HTTP 429; creation-rate responses
+include `Retry-After`. The saved-room quota survives restarts and includes
+rematches. Creators can use **Delete this game** to free a slot; deletion
+permanently removes that room's progress, messages, and replay.
+
+Operators can set `GC_CREATION_RATE_LIMIT` (1–1000 attempts/minute) and
+`GC_MAX_ROOMS_PER_CLIENT` (1–100 rooms). Limits use the direct network peer,
+not untrusted `X-Forwarded-For` headers. Clients behind the same NAT or reverse
+proxy share a quota, so account for that when choosing deployment limits.
+
+For administrative cleanup, optionally set `GC_WEB_ADMIN_CODE` to a separate
+random ASCII value of at least 16 characters. A `DELETE` request to
+`/api/admin/games/GAME_CODE` requires it in `X-Admin-Code`, plus the normal
+`X-Access-Code` if server access protection is enabled. Administrative cleanup
+is disabled when no administrator code is configured. Access and administrator
+codes must use ASCII characters and be at most 256 characters long.
+
+Malformed authentication headers are rejected before credential conversion.
+Imported saves containing opposing zero-damage fleets and defenders are
+rejected; round resolution also checks for these stalemates before changing
+state. A zero-rated fleet can still reinforce allies or capture an empty
+neutral planet.
+
 ### Experimental player engagement features
 
 These features are being developed on `experimental/player-engagement`.

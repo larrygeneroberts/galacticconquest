@@ -6,6 +6,8 @@ import argparse
 import hmac
 import ipaddress
 import copy
+import hashlib
+from collections import OrderedDict, deque
 import os
 import re
 import secrets
@@ -89,6 +91,7 @@ class WebGame:
     turn_started_at: float = field(default_factory=time.time)
     turn_durations: list = field(default_factory=list)
     timed_out: list = field(default_factory=list)
+    creator_key: str = ""
 
 
 def _planet_event_label(message: str, planet_labels: set[str]) -> str | None:
@@ -134,11 +137,16 @@ def _planet_event_category(
     return "other"
 
 
+def token_matches(provided: str, expected: str | None) -> bool:
+    return bool(expected) and hmac.compare_digest(provided.encode('utf-8'), expected.encode('utf-8'))
+
+
 def create_app(
     *,
     games: dict[str, WebGame] | None = None,
     access_code: str | None = None,
     storage_path: Path | None = None,
+    admin_code: str | None = None,
 ) -> Flask:
     """Create the web app; injectable storage keeps API tests isolated."""
     app = Flask(__name__, static_folder=None)
@@ -153,11 +161,33 @@ def create_app(
         os.environ.get("GC_WEB_ACCESS_CODE") if access_code is None else access_code
     )
 
+    app.config['ADMIN_CODE'] = os.environ.get('GC_WEB_ADMIN_CODE', '') if admin_code is None else admin_code
+    app.config['CREATION_RATE_LIMIT'] = int(os.environ.get('GC_CREATION_RATE_LIMIT', '5'))
+    app.config['MAX_ROOMS_PER_CLIENT'] = int(os.environ.get('GC_MAX_ROOMS_PER_CLIENT', '10'))
+    if not 1 <= app.config['CREATION_RATE_LIMIT'] <= 1000 or not 1 <= app.config['MAX_ROOMS_PER_CLIENT'] <= MAX_ACTIVE_GAMES:
+        raise ValueError("Invalid room creation limits")
+    for key in ('ACCESS_CODE', 'ADMIN_CODE'):
+        value = app.config[key]
+        if value and (not isinstance(value, str) or not value.isascii() or len(value) > 256):
+            raise ValueError(f"{key} must contain at most 256 ASCII characters")
+    if app.config['ADMIN_CODE'] and len(app.config['ADMIN_CODE']) < 16:
+        raise ValueError("Administrator code must contain at least 16 characters")
+    creation_attempts = OrderedDict()
+
     @app.before_request
     def require_access_code():
+        limits = {'X-Player-ID': 1, 'X-Game-Code': 32, 'X-Host-Token': 32,
+                  'X-Seat-Token': 32, 'X-Access-Code': 256, 'X-Admin-Code': 256}
+        for header, limit in limits.items():
+            value = request.headers.get(header, '')
+            if len(value) > limit or not value.isascii():
+                return jsonify(error="Malformed authentication header."), 400
+        player_id = request.headers.get('X-Player-ID')
+        if player_id is not None and (len(player_id) != 1 or player_id not in '0123456'):
+            return jsonify(error="Invalid player ID."), 400
         if request.path.startswith("/api/") and request.path != "/api/config":
             expected = app.config["ACCESS_CODE"]
-            if expected and not hmac.compare_digest(
+            if expected and not token_matches(
                 request.headers.get("X-Access-Code", ""), expected
             ):
                 return jsonify(error="A valid server access code is required."), 401
@@ -193,6 +223,10 @@ def create_app(
         return session.turn_order[session.turn_order_index]
 
     def viewer_player_id(session: WebGame) -> int | None:
+        if session.play_mode == "shared_screen" and not token_matches(
+            request.headers.get('X-Host-Token', ''), session.host_token
+        ):
+            return None
         raw_player_id = request.headers.get("X-Player-ID")
         if raw_player_id is None:
             return (
@@ -210,7 +244,7 @@ def create_app(
             return None
         if session.play_mode == "multiple_devices":
             expected = session.seat_tokens.get(player_id)
-            if expected is None or not hmac.compare_digest(
+            if expected is None or not token_matches(
                 expected, request.headers.get("X-Seat-Token", "")
             ):
                 return None
@@ -424,7 +458,7 @@ def create_app(
             )
         state: dict[str, Any] = {
             "status": "lobby" if not session.started else "finished" if finished else "transit" if transit else "playing",
-            "isHost": hmac.compare_digest(request.headers.get("X-Host-Token", ""), session.host_token),
+            "isHost": token_matches(request.headers.get("X-Host-Token", ""), session.host_token),
             "canStart": all(player.id in session.seat_tokens for player in engine.players
                             if player.id not in engine.computer_players),
             "playMode": session.play_mode,
@@ -522,6 +556,20 @@ def create_app(
         payload = json_object()
         if payload is None:
             return error_response("Send game settings as a JSON object.")
+        creator_key = hashlib.sha256((request.remote_addr or 'unknown').encode()).hexdigest()
+        with app.config['GAME_LOCK']:
+            now = time.monotonic()
+            attempts = creation_attempts.setdefault(creator_key, deque())
+            creation_attempts.move_to_end(creator_key)
+            while len(creation_attempts) > 4096:
+                creation_attempts.popitem(last=False)
+            while attempts and now - attempts[0] >= 60:
+                attempts.popleft()
+            if len(attempts) >= app.config['CREATION_RATE_LIMIT']:
+                response = jsonify(error="Too many game creation attempts. Try again in a minute.")
+                response.headers['Retry-After'] = '60'
+                return response, 429
+            attempts.append(now)
         if set(payload) - {
             "players",
             "planets",
@@ -637,6 +685,8 @@ def create_app(
         with app.config["GAME_LOCK"]:
             purge_expired()
             games_store: dict[str, WebGame] = app.config["WEB_GAMES"]
+            if sum(s.creator_key == creator_key for s in games_store.values()) >= app.config['MAX_ROOMS_PER_CLIENT']:
+                return error_response("This client has reached its room quota. Delete an owned room first.", 429)
             if len(games_store) >= MAX_ACTIVE_GAMES:
                 return error_response(
                     "The server has reached its active-game limit; try again later.",
@@ -654,6 +704,7 @@ def create_app(
                 name=name,
                 join_name=join_name,
                 started=play_mode != "multiple_devices",
+                creator_key=creator_key,
                 settings=dict(turnSeconds=turn_seconds, absentPolicy=absent_policy,
                               challenge=challenge, teams=config.teams, layout=config.layout, victory=config.victory),
             )
@@ -720,14 +771,14 @@ def create_app(
                 return error_response("Choose a human player seat.")
             token = request.headers.get("X-Seat-Token", "")
             existing_token = session.seat_tokens.get(player_id)
-            if existing_token and not hmac.compare_digest(existing_token, token):
+            if existing_token and not token_matches(existing_token, token):
                 return error_response("That seat has already been chosen by another player.", 409)
             if any(p.id != player_id and p.name.casefold() == name.casefold()
                    for p in engine.players):
                 return error_response("That player name is already in use.", 409)
             # A browser may move its reservation to another available seat.
             for previous_id, previous_token in list(session.seat_tokens.items()):
-                if previous_id != player_id and hmac.compare_digest(previous_token, token):
+                if previous_id != player_id and token_matches(previous_token, token):
                     del session.seat_tokens[previous_id]
                     engine.player(previous_id).name = f"Player {previous_id + 1}"
             seat_token = existing_token or secrets.token_urlsafe(24)
@@ -766,7 +817,7 @@ def create_app(
             session = find_game()
             if session is None:
                 return error_response("Game was not found.", 404)
-            if not hmac.compare_digest(request.headers.get("X-Host-Token", ""), session.host_token):
+            if not token_matches(request.headers.get("X-Host-Token", ""), session.host_token):
                 return error_response("Only the creator can start the game.", 403)
             if session.started:
                 return error_response("The game has already started.", 409)
@@ -875,7 +926,9 @@ def create_app(
                 return error_response("The game is already over.", 409)
             viewer_id = viewer_player_id(session)
             if engine.is_transit_phase():
-                if session.play_mode == "multiple_devices" and viewer_id is None:
+                if (session.play_mode == "multiple_devices" and viewer_id is None) or (
+                    session.play_mode == "shared_screen" and not token_matches(request.headers.get('X-Host-Token', ''), session.host_token)
+                ):
                     return error_response("Choose a player seat before advancing transit.", 409)
             elif viewer_id != active_player_id(session):
                 return error_response("Only the active player can end their turn.", 409)
@@ -981,6 +1034,8 @@ def create_app(
             purge_expired()
             if session.rematch_code not in games_store:
                 if len(games_store) >= MAX_ACTIVE_GAMES: return error_response("Server game limit reached.", 503)
+                if sum(s.creator_key == session.creator_key for s in games_store.values()) >= app.config['MAX_ROOMS_PER_CLIENT']:
+                    return error_response("Room quota reached. Delete an owned room before creating a rematch.", 429)
                 config = copy.deepcopy(session.engine.config)
                 if not session.settings.get('challenge'): config.seed = None
                 engine = GalacticConquest.new(config, [p.name for p in session.engine.players])
@@ -989,6 +1044,7 @@ def create_app(
                 next_game = WebGame(engine, active_players(engine), play_mode=session.play_mode,
                     name=(session.name[:40] + ' — rematch ' + code[:6]),
                     join_name=(session.name[:40] + ' — rematch ' + code[:6]).casefold(),
+                    host_token=session.host_token, creator_key=session.creator_key,
                     seat_tokens=dict(session.seat_tokens), settings=copy.deepcopy(session.settings))
                 record_snapshot(next_game)
                 games_store[code] = next_game
@@ -996,7 +1052,10 @@ def create_app(
                 session.rematch_code = code
                 play_computer_turns(next_game)
             code = session.rematch_code
-            return jsonify(code=code, playerId=viewer, seatToken=games_store[code].seat_tokens.get(viewer))
+            result = dict(code=code, playerId=viewer, seatToken=games_store[code].seat_tokens.get(viewer))
+            if token_matches(request.headers.get('X-Host-Token', ''), session.host_token):
+                result['hostToken'] = games_store[code].host_token
+            return jsonify(result)
 
     @app.get("/api/challenges")
     def challenges():
@@ -1017,6 +1076,27 @@ def create_app(
                 if key not in best or row['score'] > best[key]['score']:
                     best[key] = row
             return jsonify(week=week, leaderboard=sorted(best.values(), key=lambda r: r['score'], reverse=True)[:20])
+
+    @app.delete("/api/game")
+    def delete_owned_game():
+        with app.config['GAME_LOCK']:
+            session = find_game()
+            if session is None:
+                return error_response("Game not found.", 404)
+            if not token_matches(request.headers.get('X-Host-Token', ''), session.host_token):
+                return error_response("Only the creator can delete this game.", 403)
+            del app.config['WEB_GAMES'][request.headers['X-Game-Code']]
+            return '', 204
+
+    @app.delete("/api/admin/games/<code>")
+    def delete_admin_game(code):
+        if not token_matches(request.headers.get('X-Admin-Code', ''), app.config['ADMIN_CODE']):
+            return error_response("Administrator access required.", 403)
+        with app.config['GAME_LOCK']:
+            if code not in app.config['WEB_GAMES']:
+                return error_response("Game not found.", 404)
+            del app.config['WEB_GAMES'][code]
+            return '', 204
 
     @app.get("/api/metrics")
     def metrics():

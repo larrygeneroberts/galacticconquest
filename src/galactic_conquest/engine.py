@@ -278,6 +278,7 @@ class GalacticConquest:
 
     def resolve_round(self, record_battles: bool = False) -> list[str]:
         """Produce ships, move fleets, settle arrivals, then apply at most one event."""
+        self._validate_arriving_battles()
         self.last_battles = []
         messages: list[str] = []
         for planet in self.planets.values():
@@ -299,6 +300,7 @@ class GalacticConquest:
         """Produce ships and advance fleets after player turns end, without random events."""
         if not self.is_transit_phase():
             raise GameError("the game is not in its post-turn transit phase")
+        self._validate_arriving_battles()
         self.last_battles = []
         for planet in self.planets.values():
             if planet.owner is not None:
@@ -307,6 +309,14 @@ class GalacticConquest:
         self.turn += 1
         self.next_player_id = 0
         return messages
+
+    def _validate_arriving_battles(self) -> None:
+        for fleet in self.fleets:
+            target = self.planet(fleet.destination)
+            if (fleet.turns_left <= 1 and not self.allied(fleet.owner, target.owner)
+                    and fleet.kill_pct == 0 and target.kill_pct == 0
+                    and (target.ships > 0 or (target.owner is not None and target.production > 0))):
+                raise GameError("Cannot resolve a battle when both sides have zero combat rating")
 
     def _advance_fleets(self, record_battles: bool) -> list[str]:
         messages: list[str] = []
@@ -416,6 +426,8 @@ class GalacticConquest:
             target.ships += fleet.ships
             return [f"{attacker} reinforces {target.label} with {fleet.ships} ships."]
 
+        if fleet.kill_pct == 0 and target.kill_pct == 0 and target.ships > 0:
+            raise GameError("Cannot resolve a battle when both sides have zero combat rating")
         original_owner = target.owner
         attackers = fleet.ships
         defenders = target.ships
@@ -758,6 +770,12 @@ class GalacticConquest:
                 or record["turns_left"] < 1
             ):
                 raise GameError("save file contains invalid fleet data")
+            target = planets[record['destination']]
+            same_team = target.owner == record['owner'] or (target.owner is not None and config.teams is not None
+                        and config.teams[target.owner] == config.teams[record['owner']])
+            if (not same_team and record['kill_pct'] == 0 and target.kill_pct == 0
+                    and (target.ships > 0 or (target.owner is not None and target.production > 0))):
+                raise GameError("save file contains a zero-damage battle that cannot be resolved")
             fleets.append(Fleet(**record))
 
         turn = payload["turn"]
