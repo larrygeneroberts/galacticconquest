@@ -21,15 +21,14 @@ See the [release notes](RELEASE_NOTES.md) for modernization highlights and credi
 
 ## Requirements
 
-- Python 3.11 or newer (the CI workflow tests Python 3.11–3.13)
-- Git, if cloning the repository
+- Python 3.11 or newer; use Python 3.12 or newer for the desktop app on Linux
 - PySide6 Essentials for the desktop GUI; the `gui` install extra provides it
 
 Install Python 3.11+ from [python.org](https://www.python.org/downloads/) or
 your operating system's package manager, and ensure `python3` runs it. No
 separate Qt SDK or compiler is required for the GUI wheels.
 
-## Set up for development
+## Installation and desktop play
 
 On macOS or Linux, from the project directory create and activate a virtual
 environment:
@@ -39,27 +38,15 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-Install the project, test tools, and GUI dependency:
+Install the desktop version:
 
 ```bash
-python -m pip install -e ".[dev,gui]"
+python -m pip install ".[gui]"
 ```
 
-Run the tests:
+Launch the desktop app:
 
 ```bash
-python -m pytest
-```
-
-The GUI tests use Qt's offscreen platform automatically when
-`QT_QPA_PLATFORM` is not already set. No environment variable is needed to
-launch the desktop GUI; if you manually set `QT_QPA_PLATFORM=offscreen`, unset
-it before launching so the window can appear normally.
-
-Launch the desktop GUI:
-
-```bash
-unset QT_QPA_PLATFORM
 python GC.py
 ```
 
@@ -101,8 +88,7 @@ least one player; planets never discovered remain hidden from the report.
 
 ## Mobile web game
 
-The browser version works on Android, iOS, and desktop without a JavaScript
-build step. It supports pass-and-play on one device and shared games that
+The browser version works on Android, iOS, and desktop. It supports pass-and-play on one device and shared games that
 players can join from separate devices. **Separate devices** is selected by default when creating
 a game to open its lobby. Each player joins by game name or code, chooses an
 available human seat, enters a name (1–20 characters), and presses **Save name
@@ -111,13 +97,12 @@ also chooses a seat and names their player. The game starts automatically as
 soon as every human seat is ready; computer seats count as ready immediately. Reserved seats cannot be renamed by
 another browser during setup. Names and seat reservations survive refreshes in
 the same browser tab. Computer players wait until the game starts. Choose
-**Pass and play** to share one screen and start immediately. Game rules run through the same Python
-engine as the desktop game.
+**Pass and play** to share one screen and start immediately.
 
 Install the small web-server extra in the project virtual environment:
 
 ```bash
-python -m pip install -e ".[web]"
+python -m pip install ".[web]"
 python -m galactic_conquest.web
 ```
 
@@ -141,10 +126,8 @@ The command-line server saves games in `.gc-data/games.sqlite3`, with a cap of
 100 rooms and expiration after 30 days without activity. Games, reservations,
 turn progress, messages, reports, and replays survive server restarts. Use
 `--data-file /absolute/path/games.sqlite3` or `GC_DATA_FILE` to choose a stable
-location and back up that file. Run one server process; its Waitress threads
-share the same room state. Multiple independent worker processes are not
-supported by this experimental snapshot store. Existing games in an older
-server's memory are not migrated automatically.
+location and back up that file. Run one server process. Games from older
+versions that stored progress only in memory are not migrated automatically.
 
 After reserving a seat, use **Copy my private rejoin link** to resume as that
 player on another device. The link contains the player's seat credential in
@@ -185,15 +168,7 @@ random ASCII value of at least 16 characters. A `DELETE` request to
 is disabled when no administrator code is configured. Access and administrator
 codes must use ASCII characters and be at most 256 characters long.
 
-Malformed authentication headers are rejected before credential conversion.
-Imported saves containing opposing zero-damage fleets and defenders are
-rejected; round resolution also checks for these stalemates before changing
-state. A zero-rated fleet can still reinforce allies or capture an empty
-neutral planet.
-
-### Experimental player engagement features
-
-These features are being developed on `experimental/player-engagement`.
+### Campaign features
 
 - **Pacing and notifications:** Experimental game options offer 1-, 5-, or
   15-minute turns or 24-hour turns. Choose a reminder-only deadline, skip the
@@ -236,21 +211,15 @@ These features are being developed on `experimental/player-engagement`.
   finished score under each player name; clearing browser storage clears that
   personal record.
 
-The access-code-protected `/api/metrics` endpoint reports room counts,
-started/completed campaigns, rematches, and average elapsed human turn time
-for rooms retained by the server.
+### Hosting on Oracle Cloud
 
-### Oracle Cloud test deployment
-
-Use an Ubuntu VM with Python 3.11 or newer and Git. Clone the repository,
-install the web extra, and run the app on the loopback interface:
+Copy the project to an Ubuntu VM with Python 3.11 or newer. From the project
+directory, install the web version and run the server on the loopback interface:
 
 ```bash
-git clone --branch experimental/player-engagement https://github.com/larrygeneroberts/galacticconquest.git galactic-conquest
-cd galactic-conquest
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[web]"
+python -m pip install ".[web]"
 export GC_WEB_ACCESS_CODE='replace-with-a-private-random-value-at-least-16-chars'
 python -m galactic_conquest.web --host 127.0.0.1 --port 8000
 ```
@@ -267,25 +236,20 @@ game.example.com {
 ```
 
 Each device enters the server access code once per browser tab, then joins with
-the game code. Do not commit the access code or expose the app over plain HTTP
-on a public network. Direct remote binding is disabled unless
+the game name or code. Keep the access code private and use HTTPS on public
+networks. Direct remote binding is disabled unless
 `GC_WEB_ACCESS_CODE` is set to a value of at least 16 characters; HTTPS is
-still required for public use. The `experimental/player-engagement` branch must be pushed to
-GitHub before it can be cloned onto the Oracle VM.
+still required for public use.
 
-The terminal edition can be launched without the GUI extra:
+## Terminal play
+
+The terminal version does not require the desktop or web dependencies. Install
+it from the project directory and launch it with:
 
 ```bash
+python -m pip install .
 python -m galactic_conquest.terminal
 ```
-
-The previous `python -m galactic_conquest.GalacticConquest` command remains
-available for compatibility.
-
-For a CLI-only setup, install just the test tools with
-`python -m pip install -e ".[dev]"`; GUI-specific tests will be skipped when
-PySide6 is not installed. `GC.py` adds the local `src/` directory itself, so
-no `PYTHONPATH` setting is required when launching it from the project root.
 
 ## Planet discovery
 
@@ -296,40 +260,3 @@ production, and kill rate remain hidden until each player captures a planet.
 Discovery is personal and persists if a planet is later lost. Saves preserve
 each player's discovered planets. Fleet destinations start blank; select a
 target on the map or in Fleet Orders before sending ships.
-
-## Project layout
-
-- `src/galactic_conquest/` — game package
-  - `engine.py` — game state, rules, and persistence
-  - `ai.py`, `reports.py`, `terminal.py` — computer-player strategy, shared reports, and terminal interface
-  - `GalacticConquestGui.py` — desktop application window and startup
-  - `gui/` — desktop widgets, dialogs, and shared theme
-  - `web.py` and `web_static/` — mobile web interface
-- `tests/` — automated tests
-- `.github/workflows/tests.yml` — runs tests on pushes and pull requests
-
-## Development
-
-Add game code under `src/galactic_conquest/` and matching tests under `tests/`.
-Run `python -m pytest` for engine, API, persistence, and GUI tests. With Node.js
-installed, run `node tests/client_engagement.test.mjs` for browser-client logic
-checks (no JavaScript dependencies are required). These mock DOM checks do not
-replace visual acceptance testing on desktop and mobile browsers.
-The GitHub Actions workflow runs engine and web tests on Python 3.11, 3.12,
-and 3.13, and GUI tests on Python 3.12 and 3.13. Linux/Python 3.11 with Qt 6.12
-passes the GUI assertions but crashes in C-extension cleanup at interpreter
-shutdown, so that combination is excluded from GUI CI. Use Python 3.12 or
-newer for desktop acceptance testing on Linux.
-
-## Publish to GitHub
-
-Create an empty public repository named `galactic-conquest` at
-`https://github.com/new`. Do not initialize it with a README, `.gitignore`, or
-license; those files are already present here. Then run from this directory:
-
-```bash
-git add .
-git commit -m "Initial Galactic Conquest project scaffold"
-git remote add origin https://github.com/larrygeneroberts/galacticconquest.git
-git push -u origin main
-```
